@@ -219,6 +219,13 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
 
+    const resolveIsDark = () => {
+      if (settings.appearanceMode === 'dark') return true;
+      if (settings.appearanceMode === 'light') return false;
+      return typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    };
+    const isDark = resolveIsDark();
+
     if (!currentTrack) {
       const basePalette = computeRefinedAccentFromRgb(
         74,
@@ -226,7 +233,8 @@ export default function App() {
         143,
         undefined,
         0,
-        settings.themeIntensity
+        settings.themeIntensity,
+        isDark
       );
       setAccentPalette(basePalette);
       applyAccentPaletteToRoot(basePalette);
@@ -241,7 +249,8 @@ export default function App() {
       currentTrack.coverUrl,
       fallbackHex,
       currentTrack.moodShiftDeg || 0,
-      settings.themeIntensity
+      settings.themeIntensity,
+      isDark
     ).then((palette) => {
       if (!cancelled) {
         setAccentPalette(palette);
