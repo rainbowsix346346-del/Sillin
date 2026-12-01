@@ -54,6 +54,13 @@ jobs:
       - name: Sync Capacitor
         run: npx cap sync android
 
+      - name: Patch generated Cordova plugins gradle (Capacitor 9 template bug)
+        run: |
+          FILE=android/capacitor-cordova-android-plugins/build.gradle
+          if [ -f "$FILE" ] && ! grep -q "def cdvPluginPostBuildExtras" "$FILE"; then
+            sed -i 's/^for (def func : cdvPluginPostBuildExtras)/def cdvPluginPostBuildExtras = []\nfor (def func : cdvPluginPostBuildExtras)/' "$FILE"
+          fi
+
       - name: Build signed APK and AAB
         run: |
           cd android
