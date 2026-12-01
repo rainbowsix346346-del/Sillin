@@ -3,15 +3,14 @@ import { motion } from 'motion/react';
 import {
   AccentPalette,
   AnimationPhysicsMode,
+  TonearmPauseBehavior,
   Track,
   VinylRpm,
 } from '../types/music';
-import { vinylAudioEngine } from '../audio/audioEngine';
 import { BOUNCY_SPRING } from '../data/catalog';
 import { angleDeltaToTimeDelta, normalizeAngleDelta } from '../utils/lrcParser';
 import { formatTime } from '../utils/musicLogic';
 import { CoverArt } from './CoverArt';
-import { ColoredVinylSvg } from './ColoredVinylSvg';
 
 interface TurntableProps {
   track: Track;
@@ -19,6 +18,7 @@ interface TurntableProps {
   isPlaying: boolean;
   playbackRate: number;
   vinylRpm: VinylRpm;
+  tonearmPauseBehavior?: TonearmPauseBehavior;
   scratchSensitivity: number;
   physics: AnimationPhysicsMode;
   currentTime: number;
@@ -28,10 +28,11 @@ interface TurntableProps {
 }
 
 /**
- * Interactive Scratchable Marbled Vinyl Turntable:
- * - Grab and rotate the vinyl platter directly to scrub forward/backward with rotational inertia
- * - Bass-reactive ambient aura layer driven via GPU transform/opacity at 60fps
- * - Realistic spring-animated tonearm
+ * Mode B: Realistic Brushed Dark Metallic Vinyl Turntable Deck
+ * - Brushed metallic chassis with subtle power LED dot and RPM readout (24 / 33⅓ / 45 RPM)
+ * - Spinning micro-groove vinyl record displaying album art in the center label
+ * - Realistic spin-up and spin-down rotational inertia on play/pause + tactile platter scratching
+ * - Articulated tonearm rotating smoothly onto the groove on play and lifting/returning on pause
  */
 export function Turntable({
   track,
@@ -39,6 +40,7 @@ export function Turntable({
   isPlaying,
   playbackRate,
   vinylRpm,
+  tonearmPauseBehavior = 'return',
   scratchSensitivity,
   currentTime,
   duration,
@@ -46,8 +48,6 @@ export function Turntable({
   onScrubTime,
 }: TurntableProps) {
   const discRef = useRef<HTMLDivElement>(null);
-  const auraPrimaryRef = useRef<HTMLDivElement>(null);
-  const auraSecondaryRef = useRef<HTMLDivElement>(null);
 
   const angleRef = useRef(0);
   const velocityRef = useRef(0);
@@ -72,25 +72,24 @@ export function Turntable({
   currentTimeRef.current = currentTime;
   durationRef.current = Math.max(1, duration);
 
-  // Throttled 60fps rotational inertia + bass-reactive GPU aura loop
+  // 60fps rotational inertia spin-up / spin-down loop (GPU transform only)
   useEffect(() => {
     let rafId = 0;
     let lastTime = performance.now();
-    let smoothBass = 0;
-    let breathPhase = 0;
 
     const tick = (now: number) => {
       if (now - lastTime >= 16) {
         const dt = Math.min(0.05, (now - lastTime) / 1000);
         lastTime = now;
-        breathPhase += dt * (isPlayingRef.current ? 1.9 : 0.7);
 
         if (!isDraggingRef.current) {
-          const baseDegPerSec = rpmRef.current === 45 ? 102 : 76;
+          const baseDegPerSec =
+            rpmRef.current === 45 ? 108 : rpmRef.current === 24 ? 54 : 78;
           const targetVelocity = isPlayingRef.current
             ? baseDegPerSec * rateRef.current
             : 0;
-          const damping = isPlayingRef.current ? 0.085 : 0.06;
+          // Authentic platter spin-up & coast-down inertia
+          const damping = isPlayingRef.current ? 0.065 : 0.045;
           velocityRef.current +=
             (targetVelocity - velocityRef.current) * damping;
 
@@ -102,33 +101,6 @@ export function Turntable({
           if (discRef.current) {
             discRef.current.style.transform = `rotate(${angleRef.current.toFixed(2)}deg)`;
           }
-        }
-
-        const liveBass = isPlayingRef.current
-          ? vinylAudioEngine.getBassEnergy()
-          : 0;
-        const idleBreath = (Math.sin(breathPhase) + 1) * 0.5;
-        const targetEnergy = isPlayingRef.current
-          ? Math.max(liveBass, idleBreath * 0.25)
-          : idleBreath * 0.14;
-        smoothBass += (targetEnergy - smoothBass) * 0.15;
-
-        if (auraPrimaryRef.current) {
-          const scale = 0.94 + smoothBass * 0.22;
-          const opacity = isPlayingRef.current
-            ? 0.58 + smoothBass * 0.36
-            : 0.38 + smoothBass * 0.15;
-          auraPrimaryRef.current.style.transform = `scale(${scale.toFixed(3)})`;
-          auraPrimaryRef.current.style.opacity = opacity.toFixed(3);
-        }
-
-        if (auraSecondaryRef.current) {
-          const scale2 = 0.98 + smoothBass * 0.28;
-          const opacity2 = isPlayingRef.current
-            ? 0.42 + smoothBass * 0.36
-            : 0.24 + smoothBass * 0.12;
-          auraSecondaryRef.current.style.transform = `scale(${scale2.toFixed(3)})`;
-          auraSecondaryRef.current.style.opacity = opacity2.toFixed(3);
         }
       }
 
@@ -201,146 +173,211 @@ export function Turntable({
     }
   };
 
-  const progressRatio = duration > 0 ? currentTime / duration : 0;
+  const progressRatio = duration > 0 ? Math.min(1, Math.max(0, currentTime / duration)) : 0;
+  const grooveAngle = 19 + progressRatio * 17;
   const tonearmAngle = isPlaying
-    ? 17 + Math.min(1, Math.max(0, progressRatio)) * 18
-    : -6;
+    ? grooveAngle
+    : tonearmPauseBehavior === 'lift'
+      ? grooveAngle
+      : -4;
+  const tonearmLifted = !isPlaying && tonearmPauseBehavior === 'lift';
+
+  const rpmDisplay = vinylRpm === 33 ? '33⅓' : String(vinylRpm);
 
   return (
     <div
-      className="relative w-full max-w-[280px] sm:max-w-[310px] aspect-square mx-auto select-none"
+      dir="ltr"
       data-testid="turntable-stage"
+      className="relative w-full max-w-[336px] sm:max-w-[366px] aspect-[1.06/1] mx-auto turntable-deck-brushed rounded-[28px] p-4 flex items-center justify-center select-none overflow-hidden"
     >
-      {/* Bass-Reactive Ambient Aura (strictly GPU transform & opacity) */}
-      <div
-        ref={auraSecondaryRef}
-        aria-hidden="true"
-        className="pointer-events-none absolute -inset-7 rounded-full blur-3xl will-change-transform"
-        style={{
-          background: `radial-gradient(circle at 64% 38%, ${palette.auraSecondary} 0%, transparent 70%)`,
-          transform: 'scale(1)',
-          opacity: 0.4,
-        }}
-      />
-      <div
-        ref={auraPrimaryRef}
-        aria-hidden="true"
-        className="pointer-events-none absolute -inset-5 rounded-full blur-2xl will-change-transform"
-        style={{
-          background: `radial-gradient(circle at 38% 58%, ${palette.auraPrimary} 0%, transparent 72%)`,
-          transform: 'scale(1)',
-          opacity: 0.52,
-        }}
-      />
+      {/* Top-Left Subtle Studio Power LED Dot & RPM Readout */}
+      <div className="absolute top-3.5 left-4 z-20 flex items-center gap-2">
+        <span
+          data-testid="turntable-power-led"
+          className="w-2 h-2 rounded-full transition-opacity duration-300"
+          style={{
+            backgroundColor: isPlaying ? palette.accent : '#6B7280',
+            boxShadow: isPlaying ? `0 0 6px ${palette.accent}` : 'none',
+            opacity: isPlaying ? 1 : 0.55,
+          }}
+          aria-hidden="true"
+        />
+        <span className="text-[10px] font-mono tracking-wider text-white/60 tabular-nums">
+          {rpmDisplay} RPM
+        </span>
+      </div>
 
-      {/* Plinth Deck Surface */}
+      {/* Bottom-Left Pitch Trim Accent Marks */}
       <div
-        className="relative z-10 w-full h-full rounded-[32px] p-4 sm:p-5 flex items-center justify-center accent-transition"
+        className="absolute bottom-3.5 left-4 z-10 flex items-center gap-1 opacity-45"
+        aria-hidden="true"
+      >
+        <span className="w-5 h-[2px] rounded-full bg-white/40" />
+        <span
+          className="w-2 h-[2px] rounded-full"
+          style={{ backgroundColor: palette.accent }}
+        />
+      </div>
+
+      {/* Interactive Scratchable Vinyl Platter */}
+      <div
+        role="button"
+        tabIndex={0}
+        aria-label={isPlaying ? 'Pause or scratch vinyl platter' : 'Play vinyl platter'}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerRelease}
+        onPointerCancel={handlePointerRelease}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onTogglePlay();
+          }
+        }}
+        className="relative -translate-x-3 w-[232px] sm:w-[258px] aspect-square rounded-full p-[6px] cursor-grab active:cursor-grabbing touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         style={{
           background:
-            'linear-gradient(145deg, rgba(255,255,255,0.92), rgba(var(--surface-rgb), 0.94))',
+            'linear-gradient(145deg, #2d313c 0%, #16181f 100%)',
           boxShadow:
-            'inset 0 2px 3px rgba(255,255,255,0.95), 0 22px 46px -18px rgba(var(--accent-rgb), 0.34), 0 4px 14px -4px rgba(29,34,56,0.08)',
+            'inset 0 2px 6px rgba(0,0,0,0.7), 0 12px 26px -10px rgba(0,0,0,0.7)',
         }}
       >
-        {/* Recessed Brushed Metal Platter Rim */}
-        <div className="relative w-[86%] aspect-square rounded-full p-2 bg-gradient-to-br from-[#D8DCEA] via-[#F2F4FB] to-[#C8CEDF] shadow-[inset_0_3px_8px_rgba(29,34,56,0.16)] flex items-center justify-center">
-          {/* Interactive Scratchable Vinyl Platter */}
+        <div
+          ref={discRef}
+          data-testid="turntable-vinyl-disc"
+          className="relative w-full h-full rounded-full vinyl-disc-surface overflow-hidden flex items-center justify-center will-change-transform"
+        >
+          {/* Specular studio groove sheen */}
           <div
-            ref={discRef}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerRelease}
-            onPointerCancel={handlePointerRelease}
-            data-testid="interactive-vinyl-disc"
-            role="button"
-            tabIndex={0}
-            aria-label={
-              isPlaying
-                ? 'Drag vinyl to scrub or tap to pause'
-                : 'Drag vinyl to scrub or tap to play'
-            }
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                onTogglePlay();
-              }
+            className="pointer-events-none absolute inset-0 rounded-full vinyl-specular"
+            aria-hidden="true"
+          />
+
+          {/* Subtle colored edge reflection ring matching cover art */}
+          <div
+            className="pointer-events-none absolute inset-[6px] rounded-full border"
+            style={{ borderColor: `rgba(${palette.rgb.join(',')}, 0.25)` }}
+            aria-hidden="true"
+          />
+
+          {/* Album Art Center Record Label */}
+          <div
+            className="relative z-10 w-[44%] h-[44%] rounded-full overflow-hidden p-[3px] shadow-md"
+            style={{
+              backgroundColor: '#171920',
+              border: `1.5px solid rgba(${palette.rgb.join(',')}, 0.55)`,
             }}
-            className={`relative w-full h-full rounded-full shadow-[0_14px_30px_rgba(24,28,46,0.34)] flex items-center justify-center will-change-transform touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-4 focus-visible:ring-[var(--accent)] ${
-              isScratching ? 'cursor-grabbing' : 'cursor-grab'
-            }`}
           >
-            <ColoredVinylSvg palette={palette} />
-            <div className="absolute inset-0 rounded-full vinyl-specular pointer-events-none opacity-95" />
-
-            {/* Center Album Artwork Label */}
-            <div className="relative z-10 w-[42%] aspect-square rounded-full overflow-hidden ring-[3px] ring-white/25 shadow-lg pointer-events-none">
-              <CoverArt
-                src={track.coverUrl}
-                alt={`${track.title} vinyl center label`}
-                fallbackGradient={track.fallbackGradient}
-                className="w-full h-full"
-              />
-            </div>
-
-            {/* Brushed Steel Center Spindle */}
-            <div
-              className="absolute z-20 w-4 h-4 rounded-full bg-gradient-to-br from-white via-[#D2D6E4] to-[#7D85A1] ring-2 ring-[#1D2238]/30 shadow-inner pointer-events-none"
+            <CoverArt
+              src={track.coverUrl}
+              alt={track.title}
+              fallbackGradient={track.fallbackGradient}
+              className="w-full h-full rounded-full"
+            />
+            {/* Brushed Aluminum Spindle Pin */}
+            <span
+              className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-3 h-3 rounded-full border border-white/60 shadow-inner"
+              style={{
+                background:
+                  'radial-gradient(circle at 35% 35%, #e5e7eb, #6b7280)',
+              }}
               aria-hidden="true"
             />
           </div>
         </div>
 
-        {/* Live Scratch Timestamp Badge */}
+        {/* Live Scratch Time Readout */}
         {isScratching && scratchPreviewSec !== null && (
-          <div
-            data-testid="vinyl-scratch-badge"
-            className="pointer-events-none absolute top-3.5 left-4 z-30 px-2.5 py-1 rounded-full text-[11px] font-semibold text-white tabular-nums shadow-md"
-            style={{ backgroundColor: 'var(--accent)' }}
-          >
+          <div className="pointer-events-none absolute -top-2 left-1/2 -translate-x-1/2 z-30 px-2.5 py-0.5 rounded-full text-[11px] font-semibold tabular-nums bg-[#171920]/90 text-white border border-white/15">
             {formatTime(scratchPreviewSec)}
           </div>
         )}
+      </div>
 
-        {/* Realistic Articulated Tonearm */}
+      {/* Articulated Metallic Tonearm Assembly (Top-Right Gimbal Pivot) */}
+      <div
+        className="pointer-events-none absolute top-4 right-4 z-20"
+        aria-hidden="true"
+      >
+        {/* Gimbal Base Housing */}
         <div
-          className="pointer-events-none absolute top-4 right-4 sm:top-5 sm:right-5 w-11 h-11 rounded-full bg-gradient-to-br from-white via-[#E4E7F2] to-[#C2C8DC] shadow-md flex items-center justify-center z-20"
-          aria-hidden="true"
+          className="w-11 h-11 rounded-full flex items-center justify-center"
+          style={{
+            background:
+              'radial-gradient(circle at 32% 32%, #484d5b, #1d2028 72%)',
+            border: '1px solid rgba(255,255,255,0.12)',
+            boxShadow: '0 6px 14px rgba(0,0,0,0.55)',
+          }}
         >
-          <div className="w-5 h-5 rounded-full bg-[#3A415A] shadow-inner" />
+          <div className="w-5 h-5 rounded-full bg-[#2a2e38] border border-white/15" />
+        </div>
 
-          <motion.div
-            animate={{
-              rotate: tonearmAngle,
-              scale: isPlaying && !isScratching ? 1 : 1.03,
-            }}
-            transition={BOUNCY_SPRING}
-            style={{ transformOrigin: '50% 0%' }}
-            className="absolute top-1/2 left-1/2 -translate-x-1/2 w-[5px] h-[145px] sm:h-[164px]"
+        {/* Articulated Tonearm Tube + Headshell */}
+        <motion.div
+          data-testid="turntable-tonearm"
+          data-tonearm-state={
+            isPlaying ? 'playing' : tonearmLifted ? 'lifted' : 'rest'
+          }
+          animate={{
+            rotate: tonearmAngle,
+            scale: tonearmLifted ? 1.03 : 1,
+          }}
+          transition={{
+            type: 'spring',
+            stiffness: 120,
+            damping: 20,
+            mass: 0.95,
+          }}
+          style={{
+            transformOrigin: '22px 22px',
+          }}
+          className="absolute top-0 left-0 w-11 h-[184px] will-change-transform"
+        >
+          {/* Counterweight */}
+          <div className="absolute -top-3 left-1/2 -translate-x-1/2 w-5 h-6 rounded-sm bg-gradient-to-b from-[#6b7280] to-[#2e323c] border border-white/15" />
+
+          {/* Brushed aluminum S-arm shaft */}
+          <svg
+            viewBox="0 0 44 184"
+            className="w-full h-full overflow-visible drop-shadow-[0_6px_8px_rgba(0,0,0,0.55)]"
           >
-            <div className="w-full h-[126px] sm:h-[144px] rounded-full bg-gradient-to-r from-[#8D94AD] via-[#F2F4FA] to-[#6F768F] shadow-sm" />
-            <div
-              className="absolute bottom-2 -left-1.5 w-4 h-8 rounded-md rotate-[24deg] shadow-md flex flex-col items-center justify-end pb-1 accent-transition"
-              style={{ backgroundColor: 'var(--accent-dark)' }}
-            >
-              <div className="w-1.5 h-2 rounded-full bg-white/85" />
-            </div>
-          </motion.div>
-        </div>
-
-        {/* Subtle RPM Indicator */}
-        <div
-          className="absolute bottom-3 left-4 flex items-center gap-1.5 text-[10px] font-semibold tracking-wider text-[#545C7A] tabular-nums"
-          aria-hidden="true"
-        >
-          <span
-            className="w-2 h-2 rounded-full accent-transition"
-            style={{
-              backgroundColor: isPlaying ? 'var(--accent)' : '#A4ACC4',
-            }}
-          />
-          <span>{vinylRpm === 45 ? '45 RPM' : '33⅓ RPM'}</span>
-        </div>
+            <path
+              d="M 22 22 L 22 108 Q 22 132 10 156"
+              fill="none"
+              stroke="url(#tonearmMetal)"
+              strokeWidth="4.2"
+              strokeLinecap="round"
+            />
+            <defs>
+              <linearGradient id="tonearmMetal" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stopColor="#9CA3AF" />
+                <stop offset="50%" stopColor="#E5E7EB" />
+                <stop offset="100%" stopColor="#6B7280" />
+              </linearGradient>
+            </defs>
+            {/* Cartridge Headshell */}
+            <g transform="translate(8, 152) rotate(24)">
+              <rect
+                x="-6"
+                y="0"
+                width="12"
+                height="21"
+                rx="3"
+                fill="#272A34"
+                stroke="rgba(255,255,255,0.22)"
+                strokeWidth="1"
+              />
+              <rect
+                x="-3"
+                y="14"
+                width="6"
+                height="5"
+                rx="1"
+                fill={palette.accent}
+              />
+            </g>
+          </svg>
+        </motion.div>
       </div>
     </div>
   );

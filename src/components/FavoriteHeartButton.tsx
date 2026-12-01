@@ -133,7 +133,7 @@ export function FavoriteHeartButton({
         <Heart
           className={`${iconClass} transition-colors duration-150`}
           style={{
-            color: isFavorite ? 'var(--accent)' : '#545C7A',
+            color: isFavorite ? 'var(--accent)' : 'var(--ink-secondary)',
             fill: isFavorite ? 'var(--accent)' : 'transparent',
           }}
         />

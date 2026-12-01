@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-serif: "Fraunces", "Vazirmatn", Georgia, Cambria, serif;
@@ -8,12 +9,14 @@
 :root {
   --canvas: #F7F8FC;
   --surface: #ECEFF8;
+  --surface-elevated: #FFFFFF;
   --surface-rgb: 236, 239, 248;
   --ink: #1D2238;
   --ink-secondary: #545C7A;
   --ink-muted: #7C84A3;
+  --border-subtle: rgba(29, 34, 56, 0.08);
 
-  /* Dynamic 3-Color Album Atmosphere Variables (defaults to Indigo-Slate #4A558F) */
+  /* Dynamic Cover-Art Atmosphere Variables */
   --accent: #4A558F;
   --accent-rgb: 74, 85, 143;
   --accent-dark: #364073;
@@ -27,9 +30,9 @@
   --vinyl-mid: #5866A3;
   --vinyl-splatter: #B9C3E8;
 
-  /* Bass-Reactive Ambient Aura Variables */
-  --aura-primary: rgba(74, 85, 143, 0.28);
-  --aura-secondary: rgba(111, 126, 184, 0.22);
+  /* Ambient Aura Variables */
+  --aura-primary: rgba(74, 85, 143, 0.24);
+  --aura-secondary: rgba(111, 126, 184, 0.18);
 
   /* Expressive Spring Easing */
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -42,7 +45,9 @@ body {
   color: var(--ink);
   overflow-x: hidden;
   -webkit-tap-highlight-color: transparent;
-  transition: background-color 800ms ease-in-out;
+  transition:
+    background-color 450ms ease,
+    color 450ms ease;
 }
 
 html[dir="rtl"] body,
@@ -50,113 +55,145 @@ html[dir="rtl"] .font-serif {
   font-family: "Vazirmatn", "Plus Jakarta Sans", sans-serif;
 }
 
-/* Smooth 800ms ease-in-out dynamic atmosphere morphing — strictly no box-shadow or layout transitions for 60fps mobile perf */
+/* Smooth 450ms dynamic cover-art theme transitions — GPU-safe properties only */
 .accent-transition {
   transition:
-    background-color 800ms ease-in-out,
-    color 800ms ease-in-out,
-    border-color 800ms ease-in-out,
-    fill 800ms ease-in-out,
-    stroke 800ms ease-in-out;
+    background-color 450ms ease,
+    color 450ms ease,
+    border-color 450ms ease,
+    fill 450ms ease,
+    stroke 450ms ease;
 }
 
-/* Tactile dynamically tinted card surface — zero backdrop-filter on scrolling cards */
+/* Flat minimal studio card surface (Dark & Light adaptive) */
 .vinyl-card {
   background-color: var(--surface);
-  border-radius: 24px;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.84),
-    0 10px 26px -12px rgba(var(--accent-rgb), 0.15),
-    0 2px 6px -2px rgba(29, 34, 56, 0.04);
+  border: 1px solid var(--border-subtle);
+  border-radius: 22px;
   transition:
-    background-color 800ms ease-in-out,
-    border-color 800ms ease-in-out;
+    background-color 450ms ease,
+    border-color 450ms ease;
 }
 
 .vinyl-card-interactive {
   background-color: var(--surface);
-  border-radius: 24px;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.86),
-    0 10px 26px -12px rgba(var(--accent-rgb), 0.15),
-    0 2px 6px -2px rgba(29, 34, 56, 0.04);
+  border: 1px solid var(--border-subtle);
+  border-radius: 22px;
   will-change: transform;
   transition:
-    transform 260ms var(--ease-spring),
-    background-color 800ms ease-in-out,
-    border-color 800ms ease-in-out;
+    transform 240ms var(--ease-spring),
+    background-color 450ms ease,
+    border-color 450ms ease;
 }
 
-/* Frosted floating dock surface — strictly limited to Mini-Player & Bottom Capsule Dock */
-.frosted-dock {
-  background: rgba(var(--surface-rgb), 0.86);
-  backdrop-filter: blur(20px) saturate(145%);
-  -webkit-backdrop-filter: blur(20px) saturate(145%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.88),
-    0 14px 36px -10px rgba(var(--accent-rgb), 0.24),
-    0 4px 12px -4px rgba(29, 34, 56, 0.08);
-  transition: background-color 800ms ease-in-out;
-}
-
-/* Glassmorphic album-colored floating Mini-Player pill */
-.frosted-mini-player {
-  background: linear-gradient(
-    118deg,
-    rgba(var(--accent-rgb), 0.16) 0%,
-    rgba(var(--surface-rgb), 0.78) 46%,
-    rgba(255, 255, 255, 0.74) 100%
-  );
-  backdrop-filter: blur(24px) saturate(165%);
-  -webkit-backdrop-filter: blur(24px) saturate(165%);
-  border: 1px solid rgba(255, 255, 255, 0.78);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.92),
-    inset 0 -1px 0 rgba(var(--accent-rgb), 0.12),
-    0 16px 38px -12px rgba(var(--accent-rgb), 0.30),
-    0 4px 14px -4px rgba(29, 34, 56, 0.08);
-  transition:
-    background-color 800ms ease-in-out,
-    border-color 800ms ease-in-out;
-}
-
-/* Frosted modal overlay — strictly limited to active floating utility popups & What's New dialog */
+/* Elevated studio modal / sheet surface */
 .frosted-modal {
-  background: rgba(var(--surface-rgb), 0.92);
-  backdrop-filter: blur(22px) saturate(150%);
-  -webkit-backdrop-filter: blur(22px) saturate(150%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.92),
-    0 22px 48px -12px rgba(29, 34, 56, 0.22),
-    0 4px 14px -4px rgba(var(--accent-rgb), 0.18);
-  transition: background-color 800ms ease-in-out;
+  background-color: var(--surface-elevated);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 22px 48px -16px rgba(0, 0, 0, 0.32);
+  transition:
+    background-color 450ms ease,
+    border-color 450ms ease;
 }
 
-/* Custom translucent tinted vinyl texture for Turntable mode */
+/* Universal Bubble Back Button — Crisp White-Ringed Circular Glass Halo */
+.bubble-back-btn {
+  border-radius: 9999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.96);
+  background-color: rgba(255, 255, 255, 0.84);
+  box-shadow:
+    0 0 0 1px rgba(29, 34, 56, 0.1),
+    0 0 0 3px rgba(255, 255, 255, 0.65),
+    0 6px 18px -6px rgba(29, 34, 56, 0.18);
+  will-change: transform;
+  transition:
+    background-color 300ms ease,
+    border-color 300ms ease,
+    box-shadow 300ms ease;
+}
+
+.dark .bubble-back-btn {
+  border: 1.5px solid rgba(255, 255, 255, 0.45);
+  background-color: rgba(255, 255, 255, 0.1);
+  box-shadow:
+    0 0 0 3px rgba(255, 255, 255, 0.08),
+    0 8px 20px -6px rgba(0, 0, 0, 0.45);
+}
+
+/* Brushed dark metallic turntable plinth texture */
+.turntable-deck-brushed {
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.018) 0px,
+      rgba(255, 255, 255, 0.018) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    radial-gradient(circle at 22% 18%, rgba(255, 255, 255, 0.07) 0%, transparent 48%),
+    linear-gradient(155deg, #242730 0%, #171920 52%, #111318 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.5),
+    0 24px 48px -18px rgba(0, 0, 0, 0.55);
+}
+
+/* Realistic micro-groove dark studio vinyl record surface */
 .vinyl-disc-surface {
   background:
-    radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.18) 0%, transparent 38%),
-    radial-gradient(circle at 72% 76%, var(--vinyl-splatter) 0%, transparent 34%),
+    radial-gradient(circle at 30% 24%, rgba(255, 255, 255, 0.14) 0%, transparent 36%),
+    radial-gradient(circle at 72% 76%, rgba(var(--accent-rgb), 0.22) 0%, transparent 38%),
     repeating-radial-gradient(
       circle at 50% 50%,
-      var(--vinyl-base) 0px,
-      var(--vinyl-base) 1.5px,
-      var(--vinyl-mid) 2.5px,
-      var(--vinyl-base) 4px
+      #14161c 0px,
+      #14161c 1.4px,
+      #222630 2.3px,
+      #14161c 3.8px
     );
 }
 
 .vinyl-specular {
   background: conic-gradient(
-    from 22deg,
+    from 24deg,
     transparent 0deg,
-    rgba(255, 255, 255, 0.18) 24deg,
+    rgba(255, 255, 255, 0.14) 24deg,
     transparent 52deg,
     transparent 175deg,
-    rgba(255, 255, 255, 0.2) 205deg,
+    rgba(255, 255, 255, 0.16) 205deg,
     transparent 236deg,
     transparent 360deg
   );
+}
+
+/* Smooth GPU-accelerated spinning disc for center notch */
+@keyframes sillon-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.sillon-disc-spin {
+  animation: sillon-spin 12s linear infinite;
+  will-change: transform;
+}
+
+/* Smooth auto-scrolling marquee for long track titles */
+@keyframes sillon-marquee {
+  0%, 16% {
+    transform: translate3d(0, 0, 0);
+  }
+  84%, 100% {
+    transform: translate3d(var(--marquee-offset, 0px), 0, 0);
+  }
+}
+
+.sillon-marquee-active {
+  animation: sillon-marquee var(--marquee-duration, 9s) ease-in-out infinite alternate;
+  will-change: transform;
 }
 
 /* Clean hidden scrollbar for horizontal shelves */
@@ -168,6 +205,13 @@ html[dir="rtl"] .font-serif {
   scrollbar-width: none;
 }
 
+/* Full natural multi-line title wrapping (zero "..." ellipsis cutoff) */
+.text-wrap-full {
+  white-space: normal;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
 /* Range input styling for EQ sliders */
 input[type="range"].tactile-slider {
   -webkit-appearance: none;
@@ -177,20 +221,19 @@ input[type="range"].tactile-slider {
 }
 
 input[type="range"].tactile-slider::-webkit-slider-runnable-track {
-  height: 6px;
+  height: 5px;
   border-radius: 9999px;
-  background: rgba(var(--accent-rgb), 0.2);
+  background: rgba(var(--accent-rgb), 0.24);
 }
 
 input[type="range"].tactile-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 18px;
-  height: 18px;
+  width: 17px;
+  height: 17px;
   border-radius: 9999px;
   background: var(--accent);
-  border: 2.5px solid var(--canvas);
-  box-shadow: 0 2px 8px rgba(var(--accent-rgb), 0.35);
+  border: 2.5px solid var(--surface-elevated);
   margin-top: -6px;
 }
 

@@ -16,6 +16,7 @@ import { Translations } from '../utils/i18n';
 import { CoverArt } from './CoverArt';
 import { LiveEqualizerBars } from './LiveEqualizerBars';
 import { FavoriteHeartButton } from './FavoriteHeartButton';
+import { BubbleBackButton } from './BubbleBackButton';
 
 interface ExploreViewProps {
   tracks: Track[];
@@ -23,23 +24,20 @@ interface ExploreViewProps {
   currentTrack: Track | null;
   isPlaying: boolean;
   t: Translations;
+  onBack: () => void;
   onPlayTrack: (track: Track) => void;
   onPlayAlbum: (album: Album) => void;
   onToggleFavorite: (trackId: string) => void;
   onTriggerUploadFiles: () => void;
 }
 
-/**
- * Modern "Browse" View (formerly Vinyl Carousel):
- * Floating rounded-square album cards along a smooth elastic curved stack
- * with zero vintage vinyl discs and bouncy spring transitions.
- */
 export function ExploreView({
   tracks,
   albums,
   currentTrack,
   isPlaying,
   t,
+  onBack,
   onPlayTrack,
   onPlayAlbum,
   onToggleFavorite,
@@ -82,24 +80,44 @@ export function ExploreView({
   if (tracks.length === 0) {
     return (
       <div className="space-y-6 pb-8">
-        <header className="pt-2">
-          <p className="text-xs font-medium tracking-wide text-[#7C84A3]">
-            {t.browseEyebrow}
-          </p>
-          <h1 className="font-serif text-[32px] sm:text-[40px] leading-[1.12] font-semibold tracking-[-0.02em] text-[#1D2238] mt-1">
-            {t.browseTitle}
-          </h1>
+        <header className="pt-2 flex items-center gap-3.5">
+          <BubbleBackButton
+            onClick={onBack}
+            ariaLabel={t.backBtn}
+            testId="explore-back-btn"
+          />
+          <div>
+            <p
+              className="text-xs font-medium tracking-wide"
+              style={{ color: 'var(--ink-muted)' }}
+            >
+              {t.browseEyebrow}
+            </p>
+            <h1
+              className="font-serif text-[30px] sm:text-[38px] leading-[1.12] font-semibold tracking-[-0.02em] mt-0.5"
+              style={{ color: 'var(--ink)' }}
+            >
+              {t.browseTitle}
+            </h1>
+          </div>
         </header>
 
         <div className="vinyl-card p-10 sm:p-14 text-center space-y-4">
           <Compass
-            className="w-12 h-12 mx-auto text-[#7C84A3]"
+            className="w-12 h-12 mx-auto"
+            style={{ color: 'var(--ink-muted)' }}
             strokeWidth={1.5}
           />
-          <h2 className="font-serif text-2xl font-semibold text-[#1D2238]">
+          <h2
+            className="font-serif text-2xl font-semibold"
+            style={{ color: 'var(--ink)' }}
+          >
             {t.browseEmptyTitle}
           </h2>
-          <p className="text-sm text-[#545C7A] max-w-sm mx-auto">
+          <p
+            className="text-sm max-w-sm mx-auto"
+            style={{ color: 'var(--ink-secondary)' }}
+          >
             {t.browseEmptyDesc}
           </p>
           <motion.button
@@ -122,19 +140,36 @@ export function ExploreView({
     <div className="space-y-6 pb-8">
       {/* Header & Toggle Pill ("Tracks" / "Albums") */}
       <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pt-2">
-        <div>
-          <p className="text-xs font-medium tracking-wide text-[#7C84A3]">
-            {t.browseEyebrow}
-          </p>
-          <h1 className="font-serif text-[32px] sm:text-[40px] leading-[1.12] font-semibold tracking-[-0.02em] text-[#1D2238] mt-1">
-            {t.browseTitle}
-          </h1>
+        <div className="flex items-center gap-3.5">
+          <BubbleBackButton
+            onClick={onBack}
+            ariaLabel={t.backBtn}
+            testId="explore-back-btn"
+          />
+          <div>
+            <p
+              className="text-xs font-medium tracking-wide"
+              style={{ color: 'var(--ink-muted)' }}
+            >
+              {t.browseEyebrow}
+            </p>
+            <h1
+              className="font-serif text-[30px] sm:text-[38px] leading-[1.12] font-semibold tracking-[-0.02em] mt-0.5"
+              style={{ color: 'var(--ink)' }}
+            >
+              {t.browseTitle}
+            </h1>
+          </div>
         </div>
 
         <div
           role="tablist"
           aria-label={t.browseTitle}
-          className="inline-flex items-center p-1.5 rounded-full bg-[var(--surface)] accent-transition shadow-[inset_0_1px_2px_rgba(29,34,56,0.06)] self-start sm:self-auto"
+          className="inline-flex items-center p-1.5 rounded-full accent-transition self-start sm:self-auto"
+          style={{
+            backgroundColor: 'var(--surface)',
+            border: '1px solid var(--border-subtle)',
+          }}
         >
           {(
             [
@@ -150,9 +185,10 @@ export function ExploreView({
                 role="tab"
                 aria-selected={active}
                 onClick={() => handleModeSwitch(option.id)}
-                className={`relative min-h-[40px] px-5 py-2 rounded-full text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
-                  active ? 'text-white' : 'text-[#545C7A] hover:text-[#1D2238]'
-                }`}
+                className="relative min-h-[40px] px-5 py-2 rounded-full text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                style={{
+                  color: active ? '#FFFFFF' : 'var(--ink-secondary)',
+                }}
               >
                 {active && (
                   <motion.span
@@ -171,13 +207,15 @@ export function ExploreView({
 
       {/* Main Floating Album Card Stack + Spotlight Showcase */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Interactive Floating Rounded-Square Stack */}
         <div
           className="lg:col-span-7 vinyl-card p-5 sm:p-6 relative overflow-hidden"
           onWheel={handleWheel}
         >
           <div className="flex items-center justify-between mb-4">
-            <span className="text-xs font-medium text-[#545C7A] tabular-nums">
+            <span
+              className="text-xs font-medium tabular-nums"
+              style={{ color: 'var(--ink-secondary)' }}
+            >
               {safeActiveIndex + 1} / {items.length} · {t.scrollToBrowse}
             </span>
             <div className="flex items-center gap-1.5">
@@ -187,7 +225,12 @@ export function ExploreView({
                 transition={BOUNCY_SPRING}
                 onClick={() => stepCarousel(-1)}
                 aria-label="Previous item"
-                className="w-10 h-10 rounded-full bg-white/80 hover:bg-white text-[#1D2238] flex items-center justify-center shadow-xs cursor-pointer"
+                className="w-10 h-10 rounded-full flex items-center justify-center shadow-xs cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--surface-elevated)',
+                  color: 'var(--ink)',
+                  border: '1px solid var(--border-subtle)',
+                }}
               >
                 <ChevronUp className="w-5 h-5" />
               </motion.button>
@@ -197,7 +240,12 @@ export function ExploreView({
                 transition={BOUNCY_SPRING}
                 onClick={() => stepCarousel(1)}
                 aria-label="Next item"
-                className="w-10 h-10 rounded-full bg-white/80 hover:bg-white text-[#1D2238] flex items-center justify-center shadow-xs cursor-pointer"
+                className="w-10 h-10 rounded-full flex items-center justify-center shadow-xs cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--surface-elevated)',
+                  color: 'var(--ink)',
+                  border: '1px solid var(--border-subtle)',
+                }}
               >
                 <ChevronDown className="w-5 h-5" />
               </motion.button>
@@ -239,12 +287,18 @@ export function ExploreView({
                   className="will-change-transform"
                 >
                   {isActive ? (
-                    /* Active Floating Rounded-Square Album Card */
                     <div
-                      className="rounded-[24px] p-2.5 pe-3 sm:pe-4 flex items-center gap-2.5 sm:gap-4 bg-white shadow-[0_16px_32px_-12px_rgba(var(--accent-rgb),0.26)] ring-1 ring-black/5"
+                      className="rounded-[24px] p-2.5 pe-3 sm:pe-4 flex items-center gap-2.5 sm:gap-4 shadow-md"
+                      style={{
+                        backgroundColor: 'var(--surface-elevated)',
+                        border: '1px solid var(--border-subtle)',
+                      }}
                       data-testid="active-carousel-pill"
                     >
-                      <div className="w-14 h-14 sm:w-[68px] sm:h-[68px] rounded-[16px] sm:rounded-[18px] p-[2px] bg-[var(--surface)] ring-1 ring-white shadow-sm shrink-0 overflow-hidden">
+                      <div
+                        className="w-14 h-14 sm:w-[68px] sm:h-[68px] rounded-[16px] sm:rounded-[18px] p-[2px] shadow-sm shrink-0 overflow-hidden"
+                        style={{ backgroundColor: 'var(--surface)' }}
+                      >
                         <CoverArt
                           src={coverUrl}
                           alt={title}
@@ -254,13 +308,21 @@ export function ExploreView({
                       </div>
 
                       <div className="min-w-0 flex-1 text-start">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <h2 className="font-serif text-base sm:text-xl font-semibold text-[#1D2238] truncate">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+                          <h2
+                            className="font-serif text-base sm:text-xl font-semibold leading-snug text-wrap-full"
+                            style={{ color: 'var(--ink)' }}
+                          >
                             {title}
                           </h2>
-                          {isItemPlaying && <LiveEqualizerBars isPlaying={isPlaying} />}
+                          {isItemPlaying && (
+                            <LiveEqualizerBars isPlaying={isPlaying} />
+                          )}
                         </div>
-                        <p className="text-xs text-[#545C7A] truncate mt-0.5 tabular-nums">
+                        <p
+                          className="text-xs leading-snug text-wrap-full mt-0.5 tabular-nums"
+                          style={{ color: 'var(--ink-secondary)' }}
+                        >
                           {subtitle}
                         </p>
                       </div>
@@ -298,7 +360,9 @@ export function ExploreView({
                           {isItemPlaying ? (
                             <>
                               <Pause className="w-4 h-4 fill-current" />
-                              <span className="hidden sm:inline">{t.playing}</span>
+                              <span className="hidden sm:inline">
+                                {t.playing}
+                              </span>
                             </>
                           ) : (
                             <>
@@ -310,13 +374,12 @@ export function ExploreView({
                       </div>
                     </div>
                   ) : (
-                    /* Neighbor Floating Rounded-Square Album Row */
                     <button
                       type="button"
                       onClick={() => setActiveIndex(idx)}
-                      className="w-full flex items-center gap-3.5 px-3 py-2 rounded-[20px] hover:bg-white/60 transition-colors text-start cursor-pointer min-h-[56px]"
+                      className="w-full flex items-center gap-3.5 px-3 py-2 rounded-[20px] transition-colors text-start cursor-pointer min-h-[56px]"
                     >
-                      <div className="w-12 h-12 rounded-[14px] overflow-hidden shadow-xs shrink-0 ring-1 ring-white/75">
+                      <div className="w-12 h-12 rounded-[14px] overflow-hidden shadow-xs shrink-0">
                         <CoverArt
                           src={coverUrl}
                           alt={title}
@@ -326,13 +389,21 @@ export function ExploreView({
                       </div>
 
                       <div className="min-w-0 flex-1">
-                        <span className="flex items-center gap-2 min-w-0">
-                          <span className="block text-sm font-semibold text-[#1D2238] truncate">
+                        <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+                          <span
+                            className="block text-sm font-semibold leading-snug text-wrap-full"
+                            style={{ color: 'var(--ink)' }}
+                          >
                             {title}
                           </span>
-                          {isItemPlaying && <LiveEqualizerBars isPlaying={isPlaying} />}
+                          {isItemPlaying && (
+                            <LiveEqualizerBars isPlaying={isPlaying} />
+                          )}
                         </span>
-                        <span className="block text-xs text-[#545C7A] truncate tabular-nums">
+                        <span
+                          className="block text-xs leading-snug text-wrap-full tabular-nums mt-0.5"
+                          style={{ color: 'var(--ink-secondary)' }}
+                        >
                           {subtitle}
                         </span>
                       </div>
@@ -344,14 +415,18 @@ export function ExploreView({
           </div>
         </div>
 
-        {/* Floating Rounded-Square Glass Sleeve Spotlight */}
+        {/* Floating Rounded-Square Sleeve Spotlight */}
         <aside className="lg:col-span-5 vinyl-card p-6 flex flex-col items-center text-center">
           <motion.div
             key={(activeTrack || activeAlbum)?.id}
             initial={{ opacity: 0, scale: 0.92 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={BOUNCY_SPRING}
-            className="relative w-48 h-48 sm:w-56 sm:h-56 mb-5 rounded-[28px] p-[5px] bg-white/80 ring-1 ring-white/95 shadow-[0_22px_40px_-14px_rgba(var(--accent-rgb),0.36)] overflow-hidden"
+            className="relative w-48 h-48 sm:w-56 sm:h-56 mb-5 rounded-[28px] p-[5px] shadow-[0_22px_40px_-14px_rgba(var(--accent-rgb),0.36)] overflow-hidden"
+            style={{
+              backgroundColor: 'var(--surface-elevated)',
+              border: '1px solid var(--border-subtle)',
+            }}
           >
             <CoverArt
               src={(activeTrack || activeAlbum)?.coverUrl}
@@ -363,14 +438,23 @@ export function ExploreView({
 
           {activeTrack && (
             <>
-              <p className="text-xs font-medium text-[#7C84A3]">
+              <p
+                className="text-xs font-medium"
+                style={{ color: 'var(--ink-muted)' }}
+              >
                 {activeTrack.albumTitle} ·{' '}
                 <span className="tabular-nums">{activeTrack.year}</span>
               </p>
-              <h3 className="font-serif text-2xl font-semibold text-[#1D2238] mt-1">
+              <h3
+                className="font-serif text-2xl font-semibold mt-1"
+                style={{ color: 'var(--ink)' }}
+              >
                 {activeTrack.title}
               </h3>
-              <p className="text-sm text-[#545C7A] mt-1">
+              <p
+                className="text-sm mt-1"
+                style={{ color: 'var(--ink-secondary)' }}
+              >
                 {activeTrack.artist} · {activeTrack.genre}
               </p>
             </>
@@ -378,14 +462,25 @@ export function ExploreView({
 
           {activeAlbum && (
             <>
-              <p className="text-xs font-medium text-[#7C84A3]">
+              <p
+                className="text-xs font-medium"
+                style={{ color: 'var(--ink-muted)' }}
+              >
                 {activeAlbum.genre} ·{' '}
                 <span className="tabular-nums">{activeAlbum.year}</span>
               </p>
-              <h3 className="font-serif text-2xl font-semibold text-[#1D2238] mt-1">
+              <h3
+                className="font-serif text-2xl font-semibold mt-1"
+                style={{ color: 'var(--ink)' }}
+              >
                 {activeAlbum.title}
               </h3>
-              <p className="text-sm text-[#545C7A] mt-1">{activeAlbum.artist}</p>
+              <p
+                className="text-sm mt-1"
+                style={{ color: 'var(--ink-secondary)' }}
+              >
+                {activeAlbum.artist}
+              </p>
               <div className="mt-4 w-full space-y-1.5 text-start">
                 {tracks
                   .filter((tr) => tr.albumId === activeAlbum.id)
@@ -395,15 +490,26 @@ export function ExploreView({
                       type="button"
                       whileTap={{ scale: 0.97 }}
                       onClick={() => onPlayTrack(tr)}
-                      className="w-full px-3.5 py-2.5 rounded-2xl bg-white/70 hover:bg-white flex items-center justify-between text-xs text-[#1D2238] transition-colors cursor-pointer min-h-[44px]"
+                      className="w-full px-3.5 py-2.5 rounded-2xl flex items-center justify-between text-xs transition-colors cursor-pointer min-h-[44px]"
+                      style={{
+                        backgroundColor: 'var(--surface-elevated)',
+                        color: 'var(--ink)',
+                        border: '1px solid var(--border-subtle)',
+                      }}
                     >
-                      <span className="flex items-center gap-2.5 truncate">
-                        <Music2 className="w-3.5 h-3.5 text-[#7C84A3] shrink-0" />
-                        <span className="font-medium truncate">
+                      <span className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <Music2
+                          className="w-3.5 h-3.5 shrink-0"
+                          style={{ color: 'var(--ink-muted)' }}
+                        />
+                        <span className="font-medium leading-snug text-wrap-full">
                           {i + 1}. {tr.title}
                         </span>
                       </span>
-                      <span className="text-[#7C84A3] tabular-nums ms-2 shrink-0">
+                      <span
+                        className="tabular-nums ms-2 shrink-0"
+                        style={{ color: 'var(--ink-muted)' }}
+                      >
                         {formatTime(tr.duration)}
                       </span>
                     </motion.button>

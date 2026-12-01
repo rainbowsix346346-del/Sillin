@@ -5,18 +5,25 @@ import {
   AccentPalette,
   Album,
   AppSettings,
-  EqBands,
+  EqState,
+  GoogleDriveAudioFile,
+  LibraryCategoryId,
   LyricLine,
+  NowPlayingMode,
   RepeatMode,
   TabId,
   Track,
+  VisualizerStyle,
 } from './types/music';
 import {
   BOUNCY_SPRING,
+  DEFAULT_EQ_STATE,
   DEFAULT_SETTINGS,
+  SEEKBAR_STYLE_IDS,
   detectDefaultLanguage,
-  EQ_PRESETS,
+  resolveLanguage,
   SLEEVE_PALETTES,
+  triggerHaptic,
 } from './data/catalog';
 import { vinylAudioEngine } from './audio/audioEngine';
 import {
@@ -24,14 +31,16 @@ import {
   computeRefinedAccentFromRgb,
   DEFAULT_ACCENT_PALETTE,
   extractAccentFromImage,
+  hexToRgb,
 } from './utils/colorExtract';
 import {
   getNextTrackIndex,
   getPrevTrackIndex,
+  reorderQueueIds,
+  resolvePerformanceProfile,
 } from './utils/musicLogic';
 import { extractAudioMetadataFromFile } from './utils/id3Parser';
 import {
-  convertCapacitorUri,
   extractFolderPathFromFile,
   filterTracksByLibraryRules,
   isSupportedAudioFile,
@@ -41,41 +50,129 @@ import {
 import { TRANSLATIONS } from './utils/i18n';
 import {
   registerMediaSessionHandlers,
+  syncMediaSessionForTrack,
   syncMediaSessionMetadata,
   syncMediaSessionPlaybackState,
   syncMediaSessionPositionState,
 } from './utils/mediaSession';
+import {
+  DriveAuthExpiredError,
+  fetchGoogleDriveAudioStream,
+  getCachedDriveStream,
+  getGoogleDriveAccessToken,
+  revokeDriveBlobUrls,
+} from './utils/googleDriveAuth';
+import { mapDriveFileToTrack } from './utils/googleDriveHelpers';
 import { HomeView } from './components/HomeView';
 import { ExploreView } from './components/ExploreView';
 import { LibraryView } from './components/LibraryView';
 import { SearchView } from './components/SearchView';
 import { SettingsView } from './components/SettingsView';
-import { MiniPlayer } from './components/MiniPlayer';
 import { BottomNav } from './components/BottomNav';
 import { NowPlayingSheet } from './components/NowPlayingSheet';
-import { StartupSplash } from './components/StartupSplash';
+import { FullScreenEqualizer } from './components/FullScreenEqualizer';
+import { GoogleDriveModal } from './components/GoogleDriveModal';
 
-const SETTINGS_STORAGE_KEY = 'sillon_settings_v2';
+const SETTINGS_STORAGE_KEY = 'sillon_settings_v3';
+const LEGACY_SETTINGS_KEY = 'sillon_settings_v2';
+const EQ_STORAGE_KEY = 'sillon_eq_state_v1';
+
+function loadSavedEqState(): EqState {
+  if (typeof window === 'undefined') return DEFAULT_EQ_STATE;
+  try {
+    const raw = window.localStorage.getItem(EQ_STORAGE_KEY);
+    if (!raw) return DEFAULT_EQ_STATE;
+    const parsed = JSON.parse(raw) as Partial<EqState>;
+    return {
+      enabled:
+        typeof parsed.enabled === 'boolean'
+          ? parsed.enabled
+          : DEFAULT_EQ_STATE.enabled,
+      preset: parsed.preset || DEFAULT_EQ_STATE.preset,
+      bands: {
+        ...DEFAULT_EQ_STATE.bands,
+        ...(parsed.bands || {}),
+      },
+      bassBoost:
+        typeof parsed.bassBoost === 'number'
+          ? parsed.bassBoost
+          : DEFAULT_EQ_STATE.bassBoost,
+      virtualizer:
+        typeof parsed.virtualizer === 'number'
+          ? parsed.virtualizer
+          : DEFAULT_EQ_STATE.virtualizer,
+    };
+  } catch {
+    return DEFAULT_EQ_STATE;
+  }
+}
+
+const VALID_VISUALIZERS: VisualizerStyle[] = [
+  'spectrum-bars',
+  'classic-waveform',
+  'mirrored-spectrum',
+  'silk-wave',
+  'led-matrix',
+];
 
 function loadSavedSettings(): AppSettings {
   if (typeof window === 'undefined') return DEFAULT_SETTINGS;
   try {
-    const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
+    const raw =
+      window.localStorage.getItem(SETTINGS_STORAGE_KEY) ||
+      window.localStorage.getItem(LEGACY_SETTINGS_KEY);
     if (!raw) {
+      const lang = detectDefaultLanguage();
       return {
         ...DEFAULT_SETTINGS,
-        language: detectDefaultLanguage(),
+        languagePreference: 'system',
+        language: lang,
       };
     }
-    const parsed = JSON.parse(raw) as Partial<AppSettings>;
+    const parsed = JSON.parse(raw) as Partial<AppSettings> & {
+      nowPlayingMode?: string;
+      visualizerStyle?: string;
+    };
     const merged: AppSettings = { ...DEFAULT_SETTINGS, ...parsed };
-    if (!merged.languageManuallySet) {
-      merged.language = detectDefaultLanguage();
+
+    // Migrate legacy mode / visualizer / seekbar / aura values safely
+    const safeMode: NowPlayingMode =
+      parsed.nowPlayingMode === 'turntable' ||
+      parsed.nowPlayingMode === 'animated-glass'
+        ? parsed.nowPlayingMode
+        : 'glass-cover';
+    merged.nowPlayingMode = safeMode;
+
+    if (
+      !VALID_VISUALIZERS.includes(merged.visualizerStyle as VisualizerStyle)
+    ) {
+      merged.visualizerStyle = 'spectrum-bars';
     }
+
+    if (!SEEKBAR_STYLE_IDS.includes(merged.seekbarStyle)) {
+      merged.seekbarStyle = 'wavy-sine';
+    }
+
+    if (
+      merged.auraIntensity !== 'full' &&
+      merged.auraIntensity !== 'subtle' &&
+      merged.auraIntensity !== 'minimal'
+    ) {
+      merged.auraIntensity = 'full';
+    }
+
+    if (!merged.languagePreference) {
+      merged.languagePreference = merged.languageManuallySet
+        ? merged.language
+        : 'system';
+    }
+    merged.language = resolveLanguage(merged.languagePreference);
+
     return merged;
   } catch {
     return {
       ...DEFAULT_SETTINGS,
+      languagePreference: 'system',
       language: detectDefaultLanguage(),
     };
   }
@@ -83,26 +180,34 @@ function loadSavedSettings(): AppSettings {
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>('home');
+  const [selectedLibraryCategory, setSelectedLibraryCategory] =
+    useState<LibraryCategoryId | null>(null);
   const [tracks, setTracks] = useState<Track[]>([]);
   const [albums, setAlbums] = useState<Album[]>([]);
   const [queueIds, setQueueIds] = useState<string[]>([]);
   const [currentTrackId, setCurrentTrackId] = useState<string | null>(null);
+  const [activeSourceName, setActiveSourceName] = useState<string | null>(null);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [trackDirection, setTrackDirection] = useState<1 | -1>(1);
   const [isNowPlayingOpen, setIsNowPlayingOpen] = useState(false);
+  const [isEqualizerOpen, setIsEqualizerOpen] = useState(false);
+  const [isDriveModalOpen, setIsDriveModalOpen] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
-  const [showSplash, setShowSplash] = useState(true);
 
   const [settings, setSettings] = useState<AppSettings>(loadSavedSettings);
+  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return true;
+    return window.matchMedia('(prefers-color-scheme: dark)').matches;
+  });
+
   const [shuffle, setShuffle] = useState(false);
   const [repeat, setRepeat] = useState<RepeatMode>('all');
   const [playbackRate, setPlaybackRate] = useState(1);
   const [sleepMinutesLeft, setSleepMinutesLeft] = useState<number | null>(null);
-  const [eqBands, setEqBands] = useState<EqBands>(EQ_PRESETS['Warm Analog']);
-  const [outputId, setOutputId] = useState('builtin');
+  const [eqState, setEqState] = useState<EqState>(loadSavedEqState);
+  const [outputId, setOutputId] = useState('bluetooth');
   const [accentPalette, setAccentPalette] = useState<AccentPalette>(
     DEFAULT_ACCENT_PALETTE
   );
@@ -113,8 +218,30 @@ export default function App() {
   const folderInputRef = useRef<HTMLInputElement>(null);
   const audioUrlsRef = useRef<string[]>([]);
   const coverUrlsRef = useRef<string[]>([]);
+  const tabHistoryRef = useRef<TabId[]>([]);
+  const hydratingDriveIdsRef = useRef<Set<string>>(new Set());
+  const currentTrackIdRef = useRef<string | null>(null);
+  currentTrackIdRef.current = currentTrackId;
 
   const t = TRANSLATIONS[settings.language];
+
+  const isDark =
+    settings.appearanceMode === 'dark' ||
+    (settings.appearanceMode === 'system' && systemPrefersDark);
+
+  const performanceProfile = useMemo(
+    () => resolvePerformanceProfile(settings.performanceMode),
+    [settings.performanceMode]
+  );
+
+  // Listen for OS dark/light theme changes when Appearance = System
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (e: MediaQueryListEvent) => setSystemPrefersDark(e.matches);
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
 
   // Sync HTML language & RTL/LTR document direction immediately
   useEffect(() => {
@@ -135,10 +262,23 @@ export default function App() {
     }
   }, [settings]);
 
-  // Sync crossfade setting to audio engine
+  // Sync audio engine preferences (crossfade/gapless, smooth fade, spatial sound)
   useEffect(() => {
-    vinylAudioEngine.setCrossfadeSeconds(settings.crossfadeSeconds);
-  }, [settings.crossfadeSeconds]);
+    vinylAudioEngine.setCrossfadeSeconds(
+      settings.gaplessPlayback ? 0 : settings.crossfadeSeconds
+    );
+  }, [settings.crossfadeSeconds, settings.gaplessPlayback]);
+
+  useEffect(() => {
+    vinylAudioEngine.setSmoothVolumeFade(settings.smoothVolumeFade);
+  }, [settings.smoothVolumeFade]);
+
+  useEffect(() => {
+    vinylAudioEngine.setSpatialSound(
+      settings.spatialSoundEnabled,
+      settings.spatialSoundPreset
+    );
+  }, [settings.spatialSoundEnabled, settings.spatialSoundPreset]);
 
   // Apply Voice Note & Folder Filter live across the library
   const { visibleTracks, hiddenCount: hiddenTracksCount } = useMemo(
@@ -190,12 +330,28 @@ export default function App() {
 
   const showNotice = useCallback((msg: string) => {
     setUploadNotice(msg);
-    window.setTimeout(() => setUploadNotice(null), 3200);
+    window.setTimeout(() => setUploadNotice(null), 3000);
   }, []);
 
-  // Dynamic 3-color palette morphing from active cover art
+  // Dynamic Cover-Art vs Fixed-Color Theme Extraction (Dark & Light modes, smooth ~450ms CSS transitions)
   useEffect(() => {
     let cancelled = false;
+
+    if (settings.colorThemeSource === 'fixed') {
+      const [r, g, b] = hexToRgb(settings.fixedThemeHex);
+      const fixedPalette = computeRefinedAccentFromRgb(
+        r,
+        g,
+        b,
+        undefined,
+        0,
+        settings.themeIntensity,
+        isDark
+      );
+      setAccentPalette(fixedPalette);
+      applyAccentPaletteToRoot(fixedPalette);
+      return;
+    }
 
     if (!currentTrack) {
       const basePalette = computeRefinedAccentFromRgb(
@@ -204,7 +360,8 @@ export default function App() {
         143,
         undefined,
         0,
-        settings.themeIntensity
+        settings.themeIntensity,
+        isDark
       );
       setAccentPalette(basePalette);
       applyAccentPaletteToRoot(basePalette);
@@ -219,7 +376,8 @@ export default function App() {
       currentTrack.coverUrl,
       fallbackHex,
       currentTrack.moodShiftDeg || 0,
-      settings.themeIntensity
+      settings.themeIntensity,
+      isDark
     ).then((palette) => {
       if (!cancelled) {
         setAccentPalette(palette);
@@ -238,9 +396,167 @@ export default function App() {
     currentTrack?.accentSeedHex,
     visibleAlbums,
     settings.themeIntensity,
+    settings.colorThemeSource,
+    settings.fixedThemeHex,
+    isDark,
   ]);
 
-  // Sync track & playback state into Web Audio engine
+  const incrementPlayCount = useCallback((trackId: string) => {
+    setTracks((prev) =>
+      prev.map((tr) =>
+        tr.id === trackId ? { ...tr, playCount: (tr.playCount || 0) + 1 } : tr
+      )
+    );
+  }, []);
+
+  const hydrateDriveTrack = useCallback(
+    async (track: Track, explicitToken?: string) => {
+      if (!track.isGoogleDrive || !track.driveFileId) return;
+      const driveFileId = track.driveFileId;
+      if (hydratingDriveIdsRef.current.has(driveFileId)) return;
+
+      const token = explicitToken || getGoogleDriveAccessToken();
+      const cached = getCachedDriveStream(driveFileId);
+      if (!cached && !token) {
+        showNotice(t.driveAuthExpiredNotice);
+        setIsDriveModalOpen(true);
+        setIsPlaying(false);
+        return;
+      }
+
+      hydratingDriveIdsRef.current.add(driveFileId);
+      if (!cached) {
+        showNotice(t.driveStreamingNotice);
+      }
+
+      try {
+        const { blobUrl, blob } = cached
+          ? cached
+          : await fetchGoogleDriveAudioStream(
+              driveFileId,
+              track.driveMimeType || 'audio/mpeg',
+              token!
+            );
+
+        // Extract embedded ID3/MP4/FLAC artwork & tags from the Drive audio blob
+        const virtualFile = new File(
+          [blob],
+          track.fileName || `${track.title}.mp3`,
+          { type: blob.type || track.driveMimeType || 'audio/mpeg' }
+        );
+        const extracted = await extractAudioMetadataFromFile(virtualFile);
+        if (extracted.coverUrl) {
+          coverUrlsRef.current.push(extracted.coverUrl);
+        }
+
+        const measuredDuration = await new Promise<number>((resolve) => {
+          let settled = false;
+          const finish = (val: number) => {
+            if (!settled) {
+              settled = true;
+              resolve(val);
+            }
+          };
+          const probe = new Audio();
+          probe.preload = 'metadata';
+          probe.onloadedmetadata = () => {
+            finish(
+              Number.isFinite(probe.duration) && probe.duration > 0
+                ? Math.round(probe.duration)
+                : track.duration || 0
+            );
+          };
+          probe.onerror = () => finish(track.duration || 0);
+          window.setTimeout(() => finish(track.duration || 0), 2200);
+          probe.src = blobUrl;
+        });
+
+        const resolvedArtist =
+          extracted.artist && extracted.artist !== 'Local Archive'
+            ? extracted.artist
+            : track.artist;
+        const resolvedAlbum =
+          extracted.albumTitle && extracted.albumTitle !== 'Single Release'
+            ? extracted.albumTitle
+            : track.albumTitle || 'Google Drive';
+
+        const hydratedTrack: Track = {
+          ...track,
+          title: extracted.title || track.title,
+          artist: resolvedArtist,
+          albumTitle: resolvedAlbum,
+          genre:
+            extracted.genre && extracted.genre !== 'Local Audio'
+              ? extracted.genre
+              : track.genre,
+          year: extracted.year || track.year,
+          duration: measuredDuration > 0 ? measuredDuration : track.duration,
+          coverUrl: extracted.coverUrl || track.coverUrl,
+          coverBytes: extracted.coverBytes || track.coverBytes,
+          audioUrl: blobUrl,
+        };
+
+        setTracks((prev) =>
+          prev.map((tr) => (tr.id === track.id ? hydratedTrack : tr))
+        );
+
+        if (extracted.coverUrl) {
+          setAlbums((prev) =>
+            prev.map((alb) =>
+              alb.id === track.albumId && !alb.coverUrl
+                ? { ...alb, coverUrl: extracted.coverUrl }
+                : alb
+            )
+          );
+        }
+
+        // If this track is still active, load directly into audioEngine & lock-screen MediaSession
+        if (currentTrackIdRef.current === track.id) {
+          vinylAudioEngine.loadTrack(hydratedTrack, true);
+          vinylAudioEngine.setPlaybackRate(playbackRate);
+          vinylAudioEngine.setEqEnabled(eqState.enabled);
+          vinylAudioEngine.setEqBands(eqState.bands);
+          vinylAudioEngine.setBassAndVirtualizer(
+            eqState.bassBoost,
+            eqState.virtualizer
+          );
+          if (hydratedTrack.duration > 0) {
+            setDuration(hydratedTrack.duration);
+          }
+          syncMediaSessionForTrack(
+            hydratedTrack,
+            true,
+            hydratedTrack.duration,
+            0,
+            playbackRate
+          );
+        }
+      } catch (err) {
+        if (err instanceof DriveAuthExpiredError) {
+          showNotice(t.driveAuthExpiredNotice);
+          setIsDriveModalOpen(true);
+        } else {
+          showNotice(t.driveErrorNotice);
+        }
+        setIsPlaying(false);
+      } finally {
+        hydratingDriveIdsRef.current.delete(driveFileId);
+      }
+    },
+    [
+      eqState.bands,
+      eqState.bassBoost,
+      eqState.enabled,
+      eqState.virtualizer,
+      playbackRate,
+      showNotice,
+      t.driveAuthExpiredNotice,
+      t.driveErrorNotice,
+      t.driveStreamingNotice,
+    ]
+  );
+
+  // Sync track & playback state into Web Audio engine (supports local files & Google Drive streams)
   useEffect(() => {
     if (!currentTrack) {
       vinylAudioEngine.reset();
@@ -248,34 +564,69 @@ export default function App() {
       setCurrentTime(0);
       return;
     }
-    vinylAudioEngine.loadTrack(currentTrack, isPlaying);
-    vinylAudioEngine.setPlaybackRate(playbackRate);
-    vinylAudioEngine.setEqBands(eqBands);
-    setDuration(currentTrack.duration);
-    setCurrentTime(0);
+
+    // Lazily hydrate queued Google Drive tracks when switched to (including from lock-screen Next/Prev)
+    if (currentTrack.isGoogleDrive && !currentTrack.audioUrl) {
+      vinylAudioEngine.loadTrack(currentTrack, false);
+      setDuration(currentTrack.duration);
+      setCurrentTime(0);
+      void hydrateDriveTrack(currentTrack);
+      return;
+    }
+
+    if (vinylAudioEngine.getLoadedAudioUrl() !== currentTrack.audioUrl) {
+      vinylAudioEngine.loadTrack(currentTrack, isPlaying);
+      vinylAudioEngine.setPlaybackRate(playbackRate);
+      vinylAudioEngine.setEqEnabled(eqState.enabled);
+      vinylAudioEngine.setEqBands(eqState.bands);
+      vinylAudioEngine.setBassAndVirtualizer(
+        eqState.bassBoost,
+        eqState.virtualizer
+      );
+      setDuration(currentTrack.duration);
+      setCurrentTime(0);
+      syncMediaSessionForTrack(
+        currentTrack,
+        isPlaying,
+        currentTrack.duration,
+        0,
+        playbackRate
+      );
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentTrack?.id]);
+  }, [currentTrack?.id, currentTrack?.audioUrl]);
 
   useEffect(() => {
-    if (!currentTrack) return;
+    if (!currentTrack || !currentTrack.audioUrl) return;
     if (isPlaying) {
       vinylAudioEngine.play();
     } else {
       vinylAudioEngine.pause();
     }
-  }, [isPlaying, currentTrack]);
+  }, [isPlaying, currentTrack?.id, currentTrack?.audioUrl]);
 
   useEffect(() => {
     vinylAudioEngine.setPlaybackRate(playbackRate);
   }, [playbackRate]);
 
   useEffect(() => {
-    vinylAudioEngine.setEqBands(eqBands);
-  }, [eqBands]);
+    vinylAudioEngine.setEqEnabled(eqState.enabled);
+    vinylAudioEngine.setEqBands(eqState.bands);
+    vinylAudioEngine.setBassAndVirtualizer(
+      eqState.bassBoost,
+      eqState.virtualizer
+    );
+    try {
+      window.localStorage.setItem(EQ_STORAGE_KEY, JSON.stringify(eqState));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [eqState]);
 
   useEffect(() => {
     return () => {
       vinylAudioEngine.dispose();
+      revokeDriveBlobUrls();
       audioUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
       coverUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
     };
@@ -298,12 +649,12 @@ export default function App() {
     }
     const nextTrack = queue[nextIdx];
     if (nextTrack) {
-      setTrackDirection(1);
+      incrementPlayCount(nextTrack.id);
       setCurrentTrackId(nextTrack.id);
       setCurrentTime(0);
       setIsPlaying(true);
     }
-  }, [queue, currentTrack?.id, repeat, shuffle]);
+  }, [queue, currentTrack?.id, repeat, shuffle, incrementPlayCount]);
 
   const handlePrev = useCallback(() => {
     if (queue.length === 0) return;
@@ -316,14 +667,52 @@ export default function App() {
     }
     const prevTrack = queue[prevIdx];
     if (prevTrack) {
-      setTrackDirection(-1);
+      incrementPlayCount(prevTrack.id);
       setCurrentTrackId(prevTrack.id);
       setCurrentTime(0);
       setIsPlaying(true);
     }
-  }, [queue, currentTrack?.id, currentTime]);
+  }, [queue, currentTrack?.id, currentTime, incrementPlayCount]);
 
-  // Playback progress polling loop
+  const handleTrackEnded = useCallback(() => {
+    if (repeat === 'one') {
+      vinylAudioEngine.seek(0);
+      setCurrentTime(0);
+      vinylAudioEngine.play();
+    } else if (settings.autoPlayNext && queue.length > 1) {
+      handleNext();
+    } else if (repeat === 'all' && queue.length === 1) {
+      vinylAudioEngine.seek(0);
+      setCurrentTime(0);
+      vinylAudioEngine.play();
+    } else {
+      setIsPlaying(false);
+      vinylAudioEngine.seek(0);
+      setCurrentTime(0);
+    }
+  }, [repeat, settings.autoPlayNext, queue.length, handleNext]);
+
+  // Native HTMLAudioElement lifecycle callbacks keep lock-screen & background playback reliable
+  // even when mobile browsers throttle window.setInterval while the screen is locked.
+  useEffect(() => {
+    vinylAudioEngine.setPlaybackCallbacks({
+      onEnded: handleTrackEnded,
+      onDurationChange: (dur) => {
+        setDuration(dur);
+        const cur = vinylAudioEngine.getCurrentTime();
+        syncMediaSessionPositionState(dur, cur, playbackRate);
+      },
+      onPlayStateChange: (playing) => {
+        setIsPlaying(playing);
+        syncMediaSessionPlaybackState(playing, Boolean(currentTrackIdRef.current));
+      },
+    });
+    return () => {
+      vinylAudioEngine.setPlaybackCallbacks({});
+    };
+  }, [handleTrackEnded, playbackRate]);
+
+  // Playback progress polling loop (for smooth foreground scrubber UI updates)
   useEffect(() => {
     if (!isPlaying || !currentTrack) return;
     const timer = window.setInterval(() => {
@@ -331,61 +720,10 @@ export default function App() {
       const dur = vinylAudioEngine.getDuration();
       setCurrentTime(cur);
       if (dur > 0) setDuration(dur);
-
-      if (cur >= dur && dur > 0) {
-        if (repeat === 'one' || queue.length <= 1) {
-          vinylAudioEngine.seek(0);
-          setCurrentTime(0);
-        } else {
-          handleNext();
-        }
-      }
     }, 150);
 
     return () => window.clearInterval(timer);
-  }, [isPlaying, currentTrack, repeat, queue.length, handleNext]);
-
-  // Sync Android Notification Shade & Lock Screen MediaSession controls
-  useEffect(() => {
-    syncMediaSessionMetadata(currentTrack);
-  }, [
-    currentTrack?.id,
-    currentTrack?.title,
-    currentTrack?.artist,
-    currentTrack?.albumTitle,
-    currentTrack?.coverUrl,
-  ]);
-
-  useEffect(() => {
-    syncMediaSessionPlaybackState(isPlaying, Boolean(currentTrack));
   }, [isPlaying, currentTrack]);
-
-  useEffect(() => {
-    syncMediaSessionPositionState(duration, currentTime, playbackRate);
-  }, [duration, currentTime, playbackRate]);
-
-  useEffect(() => {
-    return registerMediaSessionHandlers({
-      onPlay: () => setIsPlaying(true),
-      onPause: () => setIsPlaying(false),
-      onStop: () => {
-        setIsPlaying(false);
-        vinylAudioEngine.stop();
-        setCurrentTime(0);
-      },
-      onNextTrack: handleNext,
-      onPreviousTrack: handlePrev,
-      onSeekTo: (sec) => {
-        vinylAudioEngine.seek(sec);
-        setCurrentTime(sec);
-      },
-      onSeekBy: (delta) => {
-        const nextPos = Math.max(0, vinylAudioEngine.getCurrentTime() + delta);
-        vinylAudioEngine.seek(nextPos);
-        setCurrentTime(nextPos);
-      },
-    });
-  }, [handleNext, handlePrev]);
 
   // Sleep timer countdown
   useEffect(() => {
@@ -403,13 +741,145 @@ export default function App() {
     return () => window.clearInterval(id);
   }, [sleepMinutesLeft]);
 
+  const pushNavHistoryEntry = useCallback(() => {
+    try {
+      if (typeof window !== 'undefined' && window.history?.pushState) {
+        window.history.pushState({ sillonNav: true }, '');
+      }
+    } catch {
+      // Ignore history API restrictions in sandboxed iframes
+    }
+  }, []);
+
+  const navigateToTab = useCallback(
+    (nextTab: TabId) => {
+      if (nextTab === activeTab) return;
+      tabHistoryRef.current.push(activeTab);
+      if (tabHistoryRef.current.length > 16) {
+        tabHistoryRef.current.shift();
+      }
+      if (nextTab !== 'library') {
+        setSelectedLibraryCategory(null);
+      }
+      setActiveTab(nextTab);
+      if (nextTab !== 'home') {
+        pushNavHistoryEntry();
+      }
+    },
+    [activeTab, pushNavHistoryEntry]
+  );
+
+  const openNowPlaying = useCallback(() => {
+    setIsNowPlayingOpen(true);
+    pushNavHistoryEntry();
+  }, [pushNavHistoryEntry]);
+
+  const openEqualizer = useCallback(() => {
+    setIsEqualizerOpen(true);
+    pushNavHistoryEntry();
+  }, [pushNavHistoryEntry]);
+
+  const handleSelectLibraryCategory = useCallback(
+    (cat: LibraryCategoryId | null) => {
+      setSelectedLibraryCategory(cat);
+      if (cat !== null) {
+        pushNavHistoryEntry();
+      }
+    },
+    [pushNavHistoryEntry]
+  );
+
+  // Unified Back Navigation handler (shared by BubbleBackButton, browser popstate, & Android hardware back)
+  const handleBackNavigation = useCallback(() => {
+    if (isDriveModalOpen) {
+      setIsDriveModalOpen(false);
+      return true;
+    }
+    if (isEqualizerOpen) {
+      setIsEqualizerOpen(false);
+      return true;
+    }
+    if (isNowPlayingOpen) {
+      setIsNowPlayingOpen(false);
+      return true;
+    }
+    if (activeTab === 'library' && selectedLibraryCategory !== null) {
+      setSelectedLibraryCategory(null);
+      return true;
+    }
+    if (activeTab !== 'home') {
+      const prevTab = tabHistoryRef.current.pop() || 'home';
+      setActiveTab(prevTab);
+      return true;
+    }
+    return false;
+  }, [
+    isDriveModalOpen,
+    isEqualizerOpen,
+    isNowPlayingOpen,
+    activeTab,
+    selectedLibraryCategory,
+  ]);
+
+  // Hook into browser history popstate & Capacitor Android hardware/gesture back button
+  useEffect(() => {
+    const onPopState = () => {
+      handleBackNavigation();
+    };
+    window.addEventListener('popstate', onPopState);
+
+    let capRemove: (() => void) | undefined;
+    try {
+      const capApp = (
+        window as unknown as {
+          Capacitor?: {
+            Plugins?: {
+              App?: {
+                addListener?: (
+                  event: string,
+                  cb: () => void
+                ) => Promise<{ remove: () => void }> | { remove: () => void };
+              };
+            };
+          };
+        }
+      ).Capacitor?.Plugins?.App;
+
+      if (capApp?.addListener) {
+        const res = capApp.addListener('backButton', () => {
+          handleBackNavigation();
+        });
+        if (res && typeof (res as Promise<{ remove: () => void }>).then === 'function') {
+          void (res as Promise<{ remove: () => void }>).then((handle) => {
+            capRemove = () => handle.remove();
+          });
+        } else if (res && typeof (res as { remove: () => void }).remove === 'function') {
+          capRemove = () => (res as { remove: () => void }).remove();
+        }
+      }
+    } catch {
+      // Capacitor App plugin not present on web
+    }
+
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      capRemove?.();
+    };
+  }, [handleBackNavigation]);
+
   // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
-      if (e.key === 'Escape' && isNowPlayingOpen) {
-        setIsNowPlayingOpen(false);
+      if (e.key === 'Escape') {
+        if (isDriveModalOpen) {
+          setIsDriveModalOpen(false);
+        } else if (isEqualizerOpen) {
+          setIsEqualizerOpen(false);
+        } else if (isNowPlayingOpen) {
+          setIsNowPlayingOpen(false);
+        }
       } else if (e.code === 'Space' && !isTyping && currentTrack) {
         e.preventDefault();
         setIsPlaying((p) => !p);
@@ -417,16 +887,12 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isNowPlayingOpen, currentTrack]);
+  }, [isDriveModalOpen, isEqualizerOpen, isNowPlayingOpen, currentTrack]);
 
   const ingestAudioEntries = useCallback(
-    async (entries: ScannedAudioEntry[], options: { autoPlay?: boolean } = { autoPlay: true }) => {
+    async (entries: ScannedAudioEntry[]) => {
       const validEntries = entries.filter((entry) =>
-        entry.nativeTrack
-          ? true
-          : entry.file
-            ? isSupportedAudioFile(entry.file.name, entry.file.type)
-            : false
+        isSupportedAudioFile(entry.file.name, entry.file.type)
       );
       if (!validEntries.length) return;
 
@@ -434,64 +900,7 @@ export default function App() {
       const albumGroups = new Map<string, Album>();
 
       for (let i = 0; i < validEntries.length; i++) {
-        const entry = validEntries[i];
-        const paletteSeed =
-          SLEEVE_PALETTES[(tracks.length + i) % SLEEVE_PALETTES.length];
-
-        if (entry.nativeTrack) {
-          const nt = entry.nativeTrack;
-          const audioUrl = convertCapacitorUri(nt.filePath || nt.contentUri);
-          const albumKey = `${nt.album.toLowerCase()}::${nt.artist.toLowerCase()}`;
-          const albumId = `alb-${albumKey.replace(/[^a-z0-9\u0600-\u06FF]+/g, '-')}`;
-          const trackId = `native-${nt.id}`;
-
-          const track: Track = {
-            id: trackId,
-            title: nt.title,
-            artist: nt.artist,
-            albumId,
-            albumTitle: nt.album,
-            genre: 'Local Audio',
-            year: nt.year || 2025,
-            duration: nt.duration || 180,
-            coverUrl: undefined,
-            coverBytes: 0,
-            fallbackGradient: paletteSeed.gradient,
-            accentSeedHex: paletteSeed.hex,
-            isFavorite: false,
-            isLocalFile: true,
-            folderPath: nt.folderPath,
-            audioUrl,
-            addedOrder: tracks.length + i + 1,
-            moodShiftDeg: (i % 4) * 11,
-            lyrics: [],
-          };
-
-          addedTracks.push(track);
-
-          const existingGroup = albumGroups.get(albumId);
-          if (existingGroup) {
-            existingGroup.trackIds.push(trackId);
-          } else {
-            albumGroups.set(albumId, {
-              id: albumId,
-              title: nt.album,
-              artist: nt.artist,
-              year: nt.year || 2025,
-              genre: 'Local Audio',
-              coverUrl: undefined,
-              fallbackGradient: paletteSeed.gradient,
-              trackIds: [trackId],
-              accentHint: paletteSeed.hex,
-              addedOrder: albums.length + albumGroups.size + 1,
-              rediscoverNote: 'Device music library',
-            });
-          }
-          continue;
-        }
-
-        const file = entry.file!;
-        const folderPath = entry.folderPath;
+        const { file, folderPath } = validEntries[i];
         const objectUrl = URL.createObjectURL(file);
         audioUrlsRef.current.push(objectUrl);
 
@@ -522,8 +931,10 @@ export default function App() {
           probe.src = objectUrl;
         });
 
+        const paletteSeed =
+          SLEEVE_PALETTES[(tracks.length + i) % SLEEVE_PALETTES.length];
         const albumKey = `${meta.albumTitle.toLowerCase()}::${meta.artist.toLowerCase()}`;
-        const albumId = `alb-${albumKey.replace(/[^a-z0-9\u0600-\u06FF]+/g, '-')}`;
+        const albumId = `alb-${albumKey.replace(/[^a-z0-9]+/g, '-')}`;
         const trackId = `local-${Date.now()}-${i}`;
 
         const track: Track = {
@@ -542,6 +953,9 @@ export default function App() {
           isFavorite: false,
           isLocalFile: true,
           folderPath,
+          fileName: file.name,
+          fileSizeBytes: file.size,
+          playCount: 0,
           audioUrl: objectUrl,
           addedOrder: tracks.length + i + 1,
           moodShiftDeg: (i % 4) * 11,
@@ -573,11 +987,7 @@ export default function App() {
         }
       }
 
-      setTracks((prev) => {
-        const existingIds = new Set(prev.map((p) => p.id));
-        const deduped = addedTracks.filter((tr) => !existingIds.has(tr.id));
-        return [...deduped, ...prev];
-      });
+      setTracks((prev) => [...addedTracks, ...prev]);
       setAlbums((prev) => {
         const merged = new Map<string, Album>();
         for (const a of prev) {
@@ -586,8 +996,7 @@ export default function App() {
         for (const [id, incoming] of albumGroups.entries()) {
           const existing = merged.get(id);
           if (existing) {
-            const combinedIds = Array.from(new Set([...incoming.trackIds, ...existing.trackIds]));
-            existing.trackIds = combinedIds;
+            existing.trackIds = [...incoming.trackIds, ...existing.trackIds];
             if (!existing.coverUrl && incoming.coverUrl) {
               existing.coverUrl = incoming.coverUrl;
             }
@@ -598,14 +1007,11 @@ export default function App() {
         return Array.from(merged.values());
       });
 
-      setQueueIds((prev) => Array.from(new Set([...addedTracks.map((tr) => tr.id), ...prev])));
-      if (options.autoPlay !== false) {
-        setCurrentTrackId(addedTracks[0].id);
-        setCurrentTime(0);
-        setIsPlaying(true);
-      } else {
-        setCurrentTrackId((prev) => prev || addedTracks[0].id);
-      }
+      setQueueIds((prev) => [...addedTracks.map((tr) => tr.id), ...prev]);
+      setCurrentTrackId(addedTracks[0].id);
+      setActiveSourceName(null);
+      setCurrentTime(0);
+      setIsPlaying(true);
 
       showNotice(
         addedTracks.length === 1
@@ -627,22 +1033,106 @@ export default function App() {
     [ingestAudioEntries]
   );
 
-  // Fast 1.6s startup splash fade-out + automatic background music scan on launch
+  // Stream & queue selected audio files (MP3, WAV, FLAC, M4A) from Google Drive
+  const handleSelectDriveFiles = useCallback(
+    (selectedFiles: GoogleDriveAudioFile[], accessToken: string) => {
+      if (!selectedFiles.length) return;
+
+      const existingById = new Map(tracks.map((tr) => [tr.id, tr]));
+      const preparedTracks: Track[] = [];
+      const brandNewTracks: Track[] = [];
+
+      selectedFiles.forEach((file, idx) => {
+        const expectedId = `gdrive-${file.id}`;
+        const existing = existingById.get(expectedId);
+        if (existing) {
+          preparedTracks.push(existing);
+        } else {
+          const cached = getCachedDriveStream(file.id);
+          const mapped = mapDriveFileToTrack(
+            file,
+            tracks.length + idx,
+            cached?.blobUrl || ''
+          );
+          preparedTracks.push(mapped);
+          brandNewTracks.push(mapped);
+        }
+      });
+
+      if (brandNewTracks.length > 0) {
+        setTracks((prev) => [...brandNewTracks, ...prev]);
+        setAlbums((prev) => {
+          const driveAlbumId = 'alb-google-drive';
+          const existingAlbum = prev.find((a) => a.id === driveAlbumId);
+          const newTrackIds = brandNewTracks.map((tr) => tr.id);
+          if (existingAlbum) {
+            return prev.map((a) =>
+              a.id === driveAlbumId
+                ? {
+                    ...a,
+                    trackIds: [
+                      ...newTrackIds,
+                      ...a.trackIds.filter((id) => !newTrackIds.includes(id)),
+                    ],
+                  }
+                : a
+            );
+          }
+          const seed = SLEEVE_PALETTES[0];
+          const driveAlbum: Album = {
+            id: driveAlbumId,
+            title: 'Google Drive',
+            artist: 'Cloud Audio',
+            year: new Date().getFullYear(),
+            genre: 'Stream',
+            coverUrl: '',
+            fallbackGradient: seed.gradient,
+            trackIds: newTrackIds,
+            accentHint: seed.hex,
+            addedOrder: prev.length + 1,
+            rediscoverNote: 'Streamed from Google Drive',
+          };
+          return [driveAlbum, ...prev];
+        });
+      }
+
+      const selectedTrackIds = preparedTracks.map((tr) => tr.id);
+      setQueueIds((prev) => [
+        ...selectedTrackIds,
+        ...prev.filter((id) => !selectedTrackIds.includes(id)),
+      ]);
+      const firstTrack = preparedTracks[0];
+      setActiveSourceName(t.driveSourceLabel);
+      setCurrentTrackId(firstTrack.id);
+      setCurrentTime(0);
+      setIsPlaying(true);
+
+      if (!firstTrack.audioUrl) {
+        void hydrateDriveTrack(firstTrack, accessToken);
+      } else {
+        vinylAudioEngine.loadTrack(firstTrack, true);
+        syncMediaSessionForTrack(
+          firstTrack,
+          true,
+          firstTrack.duration,
+          0,
+          playbackRate
+        );
+      }
+    },
+    [tracks, t.driveSourceLabel, hydrateDriveTrack, playbackRate]
+  );
+
+  // Instant launch directly into Home + silent background auto-scan on mount (ZERO blocking splash screen)
   useEffect(() => {
     let active = true;
-    const splashTimer = window.setTimeout(() => {
-      if (active) setShowSplash(false);
-    }, 1600);
-
     void scanDeviceMusicLibrary({ autoLaunch: true }).then((result) => {
       if (active && result.entries.length > 0) {
-        void ingestAudioEntries(result.entries, { autoPlay: false });
+        void ingestAudioEntries(result.entries);
       }
     });
-
     return () => {
       active = false;
-      window.clearTimeout(splashTimer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -663,7 +1153,8 @@ export default function App() {
   }, [ingestAudioEntries]);
 
   const handlePlayTrack = useCallback(
-    (track: Track) => {
+    (track: Track, sourceLabel?: string) => {
+      triggerHaptic(settings.hapticFeedback, 8);
       if (currentTrack?.id === track.id) {
         setIsPlaying((p) => !p);
         return;
@@ -671,11 +1162,31 @@ export default function App() {
       if (!queueIds.includes(track.id)) {
         setQueueIds((prev) => [track.id, ...prev]);
       }
+      if (sourceLabel) setActiveSourceName(sourceLabel);
+      incrementPlayCount(track.id);
       setCurrentTrackId(track.id);
       setCurrentTime(0);
       setIsPlaying(true);
     },
-    [currentTrack?.id, queueIds]
+    [currentTrack?.id, queueIds, settings.hapticFeedback, incrementPlayCount]
+  );
+
+  const handlePlayTrackList = useCallback(
+    (list: Track[], sourceLabel: string, shuffleMode = false) => {
+      if (list.length === 0) return;
+      triggerHaptic(settings.hapticFeedback, 10);
+      const ordered = shuffleMode
+        ? [...list].sort(() => Math.random() - 0.5)
+        : list;
+      setShuffle(shuffleMode);
+      setQueueIds(ordered.map((tr) => tr.id));
+      setActiveSourceName(sourceLabel);
+      incrementPlayCount(ordered[0].id);
+      setCurrentTrackId(ordered[0].id);
+      setCurrentTime(0);
+      setIsPlaying(true);
+    },
+    [settings.hapticFeedback, incrementPlayCount]
   );
 
   const handlePlayAlbum = useCallback(
@@ -687,20 +1198,26 @@ export default function App() {
         return;
       }
       setQueueIds(albumTracks.map((tr) => tr.id));
+      setActiveSourceName(album.title);
+      incrementPlayCount(albumTracks[0].id);
       setCurrentTrackId(albumTracks[0].id);
       setCurrentTime(0);
       setIsPlaying(true);
     },
-    [visibleTracks, currentTrack?.albumId, isPlaying]
+    [visibleTracks, currentTrack?.albumId, isPlaying, incrementPlayCount]
   );
 
-  const handleToggleFavorite = useCallback((trackId: string) => {
-    setTracks((prev) =>
-      prev.map((tr) =>
-        tr.id === trackId ? { ...tr, isFavorite: !tr.isFavorite } : tr
-      )
-    );
-  }, []);
+  const handleToggleFavorite = useCallback(
+    (trackId: string) => {
+      triggerHaptic(settings.hapticFeedback, 8);
+      setTracks((prev) =>
+        prev.map((tr) =>
+          tr.id === trackId ? { ...tr, isFavorite: !tr.isFavorite } : tr
+        )
+      );
+    },
+    [settings.hapticFeedback]
+  );
 
   const handleUpdateTrackLyrics = useCallback(
     (trackId: string, lyrics: LyricLine[]) => {
@@ -770,6 +1287,28 @@ export default function App() {
     showNotice(t.cacheClearedNotice);
   }, [showNotice, t.cacheClearedNotice]);
 
+  const handleShareTrack = useCallback(
+    async (track: Track) => {
+      const shareText = `${track.title} — ${track.artist} (${track.albumTitle})`;
+      try {
+        if (typeof navigator !== 'undefined' && navigator.share) {
+          await navigator.share({
+            title: track.title,
+            text: shareText,
+          });
+          return;
+        }
+        if (typeof navigator !== 'undefined' && navigator.clipboard) {
+          await navigator.clipboard.writeText(shareText);
+        }
+        showNotice(t.shareCopiedNotice);
+      } catch {
+        showNotice(t.shareCopiedNotice);
+      }
+    },
+    [showNotice, t.shareCopiedNotice]
+  );
+
   const handleSeek = useCallback(
     (seconds: number) => {
       vinylAudioEngine.seek(seconds);
@@ -792,7 +1331,7 @@ export default function App() {
     }
   }, [duration, playbackRate]);
 
-  // Lock Screen & Notification Shade Media Controls (Web MediaSession API)
+  // Dynamic Android Lock Screen & Notification Media Controls (Web MediaSession API)
   useEffect(() => {
     syncMediaSessionMetadata(currentTrack);
   }, [
@@ -810,7 +1349,13 @@ export default function App() {
   useEffect(() => {
     if (!currentTrack || duration <= 0) return;
     syncMediaSessionPositionState(duration, currentTime, playbackRate);
-  }, [currentTrack?.id, duration, Math.floor(currentTime), playbackRate, isPlaying]);
+  }, [
+    currentTrack?.id,
+    duration,
+    Math.floor(currentTime),
+    playbackRate,
+    isPlaying,
+  ]);
 
   useEffect(() => {
     return registerMediaSessionHandlers({
@@ -864,8 +1409,8 @@ export default function App() {
   return (
     <LayoutGroup>
       <div
-        className="min-h-screen text-[#1D2238] relative overflow-x-hidden accent-transition"
-        style={{ backgroundColor: 'var(--canvas)' }}
+        className="min-h-screen relative overflow-x-hidden accent-transition"
+        style={{ backgroundColor: 'var(--canvas)', color: 'var(--ink)' }}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
@@ -873,12 +1418,15 @@ export default function App() {
         data-active-canvas={accentPalette.canvasBg}
         data-active-surface={accentPalette.cardSurface}
         data-app-lang={settings.language}
+        data-theme-mode={isDark ? 'dark' : 'light'}
       >
-        {/* Subtle Ambient Top Tint Shifting Dynamically */}
+        {/* Subtle Cover-Tinted Ambient Top Wash (GPU-light gradient, zero full-screen blur) */}
         <div
-          className="pointer-events-none fixed top-0 inset-x-0 h-[360px] -z-0 opacity-90"
+          className="pointer-events-none fixed top-0 inset-x-0 h-[340px] -z-0 opacity-90 accent-transition"
           style={{
-            background: `radial-gradient(ellipse 85% 65% at 50% -12%, rgba(${accentPalette.rgb.join(',')}, 0.17) 0%, transparent 74%)`,
+            background: isDark
+              ? `radial-gradient(ellipse 85% 65% at 50% -12%, rgba(${accentPalette.rgb.join(',')}, 0.22) 0%, transparent 72%)`
+              : `radial-gradient(ellipse 85% 65% at 50% -12%, rgba(${accentPalette.rgb.join(',')}, 0.16) 0%, transparent 72%)`,
           }}
           aria-hidden="true"
         />
@@ -918,12 +1466,12 @@ export default function App() {
           }}
         />
 
-        {/* Main Responsive Content Canvas with Elastic Micro Spring-Jump Transitions (0.94 -> 1.02 -> 1.0) */}
-        <main className="relative z-10 w-full max-w-6xl mx-auto px-4 sm:px-8 pt-4 sm:pt-6 pb-40">
+        {/* Main Responsive Content Canvas */}
+        <main className="relative z-10 w-full max-w-6xl mx-auto px-4 sm:px-8 pt-4 sm:pt-6 pb-32">
           <motion.div
             key={`tab-${activeTab}`}
-            initial={{ opacity: 0.4, scale: 0.94, y: 8 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
+            initial={{ opacity: 0.45, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
             transition={BOUNCY_SPRING}
           >
             {activeTab === 'home' && (
@@ -933,12 +1481,16 @@ export default function App() {
                 currentTrack={currentTrack}
                 isPlaying={isPlaying}
                 accentPalette={accentPalette}
-                isScanning={isScanning}
                 t={t}
                 onPlayAlbum={handlePlayAlbum}
                 onPlayTrack={handlePlayTrack}
+                onPlayTrackList={handlePlayTrackList}
                 onToggleFavorite={handleToggleFavorite}
-                onScanDeviceMusic={() => void handleScanDeviceMusic()}
+                onOpenSearch={() => navigateToTab('search')}
+                onOpenAlbumsFolders={() => {
+                  setSelectedLibraryCategory('albums');
+                  navigateToTab('library');
+                }}
                 onTriggerUploadFiles={() => fileInputRef.current?.click()}
                 onTriggerUploadFolder={() => folderInputRef.current?.click()}
               />
@@ -951,6 +1503,7 @@ export default function App() {
                 currentTrack={currentTrack}
                 isPlaying={isPlaying}
                 t={t}
+                onBack={handleBackNavigation}
                 onPlayTrack={handlePlayTrack}
                 onPlayAlbum={handlePlayAlbum}
                 onToggleFavorite={handleToggleFavorite}
@@ -965,12 +1518,20 @@ export default function App() {
                 currentTrack={currentTrack}
                 isPlaying={isPlaying}
                 isScanning={isScanning}
+                selectedCategory={selectedLibraryCategory}
                 t={t}
+                onBack={handleBackNavigation}
+                onSelectCategory={handleSelectLibraryCategory}
                 onPlayTrack={handlePlayTrack}
                 onPlayAlbum={handlePlayAlbum}
                 onToggleFavorite={handleToggleFavorite}
                 onScanDeviceMusic={() => void handleScanDeviceMusic()}
                 onTriggerUpload={() => fileInputRef.current?.click()}
+                onOpenGoogleDrive={() => {
+                  triggerHaptic(settings.hapticFeedback, 8);
+                  setIsDriveModalOpen(true);
+                  pushNavHistoryEntry();
+                }}
               />
             )}
 
@@ -981,6 +1542,7 @@ export default function App() {
                 currentTrack={currentTrack}
                 isPlaying={isPlaying}
                 t={t}
+                onBack={handleBackNavigation}
                 onPlayTrack={handlePlayTrack}
                 onPlayAlbum={handlePlayAlbum}
                 onToggleFavorite={handleToggleFavorite}
@@ -992,20 +1554,30 @@ export default function App() {
               <SettingsView
                 settings={settings}
                 allTracks={tracks}
+                albumsCount={visibleAlbums.length}
                 hiddenTracksCount={hiddenTracksCount}
                 coverCacheBytes={coverCacheBytes}
                 isScanning={isScanning}
+                isPlaying={isPlaying}
+                accentPalette={accentPalette}
+                eqState={eqState}
+                outputId={outputId}
+                performance={performanceProfile}
                 t={t}
+                onBack={handleBackNavigation}
+                onOpenEqualizer={openEqualizer}
                 onUpdateSettings={handleUpdateSettings}
                 onUpdateTrackMeta={handleUpdateTrackMeta}
                 onClearCoverCache={handleClearCoverCache}
                 onScanDeviceMusic={() => void handleScanDeviceMusic()}
+                onTriggerUploadFiles={() => fileInputRef.current?.click()}
+                onShowNotice={showNotice}
               />
             )}
           </motion.div>
         </main>
 
-        {/* Status Toast positioned cleanly above floating bottom dock so headers are never obscured */}
+        {/* Status Toast above bottom bar */}
         <AnimatePresence>
           {uploadNotice && (
             <motion.div
@@ -1014,11 +1586,7 @@ export default function App() {
               exit={{ opacity: 0, y: 10, scale: 0.94 }}
               transition={BOUNCY_SPRING}
               role="status"
-              className={`fixed left-1/2 -translate-x-1/2 z-50 pointer-events-none px-5 py-2.5 rounded-full text-xs sm:text-sm font-semibold text-white shadow-lg whitespace-nowrap ${
-                currentTrack && !isNowPlayingOpen
-                  ? 'bottom-[152px] sm:bottom-[162px]'
-                  : 'bottom-[88px] sm:bottom-[98px]'
-              }`}
+              className="fixed left-1/2 -translate-x-1/2 bottom-[106px] z-50 pointer-events-none px-5 py-2.5 rounded-full text-xs sm:text-sm font-semibold text-white shadow-lg whitespace-nowrap"
               style={{ backgroundColor: 'var(--accent)' }}
             >
               {uploadNotice}
@@ -1033,7 +1601,8 @@ export default function App() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="fixed inset-0 z-50 bg-[var(--canvas)]/90 backdrop-blur-md flex items-center justify-center p-6"
+              className="fixed inset-0 z-50 flex items-center justify-center p-6"
+              style={{ backgroundColor: 'rgba(10, 12, 18, 0.72)' }}
             >
               <div className="vinyl-card max-w-md w-full p-10 text-center border-2 border-dashed border-[var(--accent)] space-y-3">
                 <div
@@ -1042,50 +1611,55 @@ export default function App() {
                 >
                   <Upload className="w-7 h-7" />
                 </div>
-                <h2 className="font-serif text-2xl font-semibold text-[#1D2238]">
+                <h2
+                  className="font-serif text-2xl font-semibold"
+                  style={{ color: 'var(--ink)' }}
+                >
                   {t.dropTitle}
                 </h2>
-                <p className="text-sm text-[#545C7A]">{t.dropSubtitle}</p>
+                <p
+                  className="text-sm"
+                  style={{ color: 'var(--ink-secondary)' }}
+                >
+                  {t.dropSubtitle}
+                </p>
               </div>
             </motion.div>
           )}
         </AnimatePresence>
 
-        {/* Persistent Floating Mini-Player + iOS Dynamic Island Floating Capsule Nav */}
-        <div
-          className="fixed bottom-0 inset-x-0 z-40 pointer-events-none px-3.5 sm:px-6 pb-3 sm:pb-5 pt-3 accent-transition"
-          style={{
-            background: `linear-gradient(to top, var(--canvas) 35%, rgba(var(--surface-rgb), 0.72) 72%, transparent 100%)`,
-          }}
-        >
-          <div className="w-full max-w-[490px] mx-auto space-y-2.5 pointer-events-auto">
-            {!isNowPlayingOpen && (
-              <MiniPlayer
-                track={currentTrack}
-                isPlaying={isPlaying}
-                progressRatio={progressRatio}
-                accentPalette={accentPalette}
-                onExpand={() => setIsNowPlayingOpen(true)}
-                onPrev={handlePrev}
-                onTogglePlay={() => setIsPlaying((p) => !p)}
-                onNext={handleNext}
-                onStop={handleStop}
-              />
-            )}
+        {/* 4-Tab Curved Elevated Center-Notch Bottom Navigation (Zero Duplicate Mini-Player) */}
+        <div className="fixed bottom-0 inset-x-0 z-40 pointer-events-none px-3 sm:px-6 pb-3 sm:pb-5 pt-2">
+          <div className="w-full max-w-[490px] mx-auto pointer-events-auto">
             <BottomNav
               activeTab={activeTab}
+              currentTrack={currentTrack}
+              isPlaying={isPlaying}
+              progressRatio={progressRatio}
+              accentPalette={accentPalette}
               t={t}
-              onSelectTab={setActiveTab}
+              onSelectTab={(tab) => {
+                triggerHaptic(settings.hapticFeedback, 6);
+                navigateToTab(tab);
+              }}
+              onOpenNowPlaying={() => {
+                triggerHaptic(settings.hapticFeedback, 10);
+                if (currentTrack) {
+                  openNowPlaying();
+                } else {
+                  fileInputRef.current?.click();
+                }
+              }}
             />
           </div>
         </div>
 
-        {/* Fixed 100dvh Now Playing Sheet with Glass Cover / Turntable / Ambient Wave & Instant Floating Utility Popups */}
+        {/* Upgraded Dual-View Now Playing Sheet (Cover Carousel + Realistic Vinyl Turntable) */}
         <NowPlayingSheet
           isOpen={isNowPlayingOpen}
           track={currentTrack}
-          trackDirection={trackDirection}
           queue={queue}
+          sourceName={activeSourceName || t.playlistSourceDefault}
           isPlaying={isPlaying}
           currentTime={currentTime}
           duration={duration}
@@ -1093,14 +1667,22 @@ export default function App() {
           repeat={repeat}
           playbackRate={playbackRate}
           sleepMinutesLeft={sleepMinutesLeft}
-          eqBands={eqBands}
+          eqEnabled={eqState.enabled}
           outputId={outputId}
           accentPalette={accentPalette}
           settings={settings}
+          performance={performanceProfile}
           t={t}
           onClose={() => setIsNowPlayingOpen(false)}
+          onOpenEqualizer={openEqualizer}
           onChangeMode={(mode) =>
             handleUpdateSettings({ nowPlayingMode: mode })
+          }
+          onChangeSeekbarStyle={(seekbarStyle) =>
+            handleUpdateSettings({ seekbarStyle })
+          }
+          onChangeVisualizerStyle={(visualizerStyle) =>
+            handleUpdateSettings({ visualizerStyle })
           }
           onTogglePlay={() => setIsPlaying((p) => !p)}
           onNext={handleNext}
@@ -1110,22 +1692,49 @@ export default function App() {
           onCycleRepeat={handleCycleRepeat}
           onToggleFavorite={handleToggleFavorite}
           onSelectTrack={(tr) => {
-            const curIdx = queue.findIndex((q) => q.id === currentTrack?.id);
-            const nextIdx = queue.findIndex((q) => q.id === tr.id);
-            setTrackDirection(nextIdx >= curIdx ? 1 : -1);
+            incrementPlayCount(tr.id);
             setCurrentTrackId(tr.id);
             setCurrentTime(0);
             setIsPlaying(true);
           }}
+          onReorderQueue={(fromIndex, toIndex) => {
+            const visibleIds = queue.map((tr) => tr.id);
+            const reorderedVisible = reorderQueueIds(
+              visibleIds,
+              fromIndex,
+              toIndex
+            );
+            const visibleSet = new Set(visibleIds);
+            setQueueIds((prev) => [
+              ...reorderedVisible,
+              ...prev.filter((id) => !visibleSet.has(id)),
+            ]);
+          }}
           onSetPlaybackRate={setPlaybackRate}
           onSetSleepTimer={setSleepMinutesLeft}
-          onChangeEq={setEqBands}
           onSelectOutput={setOutputId}
           onUpdateTrackLyrics={handleUpdateTrackLyrics}
+          onShareTrack={(tr) => void handleShareTrack(tr)}
         />
 
-        {/* Fast 1.6s Startup Splash Overlay */}
-        <StartupSplash visible={showSplash} t={t} />
+        {/* Dedicated Full-Screen, Touch-Friendly Equalizer */}
+        <FullScreenEqualizer
+          isOpen={isEqualizerOpen}
+          eqState={eqState}
+          accentPalette={accentPalette}
+          hapticFeedback={settings.hapticFeedback}
+          t={t}
+          onClose={() => setIsEqualizerOpen(false)}
+          onChangeEqState={setEqState}
+        />
+
+        {/* Google Drive Audio Picker & Stream Connector */}
+        <GoogleDriveModal
+          isOpen={isDriveModalOpen}
+          t={t}
+          onClose={() => setIsDriveModalOpen(false)}
+          onSelectDriveFiles={handleSelectDriveFiles}
+        />
       </div>
     </LayoutGroup>
   );

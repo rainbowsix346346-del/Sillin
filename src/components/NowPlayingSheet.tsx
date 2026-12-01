@@ -2,63 +2,63 @@ import { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   ChevronDown,
-  Shuffle,
-  SkipBack,
-  SkipForward,
+  ChevronUp,
+  ChevronRight,
   Play,
   Pause,
+  SkipBack,
+  SkipForward,
+  Shuffle,
   Repeat,
   Repeat1,
-  Moon,
-  Gauge,
-  ListMusic,
+  SlidersHorizontal,
   Quote,
-  Sliders,
-  Speaker,
   Disc3,
-  AudioLines,
-  Sparkles,
-  X,
-  Headphones,
-  Radio,
-  Check,
-  FileText,
   Upload,
+  Check,
+  Share2,
+  Layers,
+  Sparkles,
 } from 'lucide-react';
 import {
   AccentPalette,
   AppSettings,
-  AudioOutputDevice,
-  EqBands,
   LyricLine,
   NowPlayingMode,
+  PerformanceProfile,
   RepeatMode,
+  SeekbarStyle,
   Track,
-  UtilitySheetTab,
+  VisualizerStyle,
 } from '../types/music';
 import {
-  AUDIO_OUTPUTS,
   BOUNCY_SPRING,
-  EQ_PRESETS,
   POPUP_SPRING,
+  triggerHaptic,
 } from '../data/catalog';
-import { formatTime, getActiveLyricIndex } from '../utils/musicLogic';
+import {
+  getActiveLyricIndex,
+  getNextNowPlayingMode,
+  getTrackQualityLabel,
+} from '../utils/musicLogic';
 import { parseLrcOrPlainLyrics } from '../utils/lrcParser';
 import { Translations } from '../utils/i18n';
-import { GlassCover } from './GlassCover';
+import { CoverCarouselStage } from './CoverCarouselStage';
 import { Turntable } from './Turntable';
-import { AmbientWave } from './AmbientWave';
-import { AmbientBreathingAura } from './AmbientBreathingAura';
-import { SpectrumScrubber } from './SpectrumScrubber';
-import { CoverArt } from './CoverArt';
-import { LiveEqualizerBars } from './LiveEqualizerBars';
-import { FavoriteHeartButton } from './FavoriteHeartButton';
+import { AnimatedGlassStage } from './AnimatedGlassStage';
+import { WavySeekbar } from './WavySeekbar';
+import { MarqueeText } from './MarqueeText';
+import { BubbleBackButton } from './BubbleBackButton';
+import {
+  ToolsSectionAnchor,
+  ToolsStudioOverlay,
+} from './ToolsStudioOverlay';
 
 interface NowPlayingSheetProps {
   isOpen: boolean;
   track: Track | null;
-  trackDirection: 1 | -1;
   queue: Track[];
+  sourceName: string;
   isPlaying: boolean;
   currentTime: number;
   duration: number;
@@ -66,13 +66,17 @@ interface NowPlayingSheetProps {
   repeat: RepeatMode;
   playbackRate: number;
   sleepMinutesLeft: number | null;
-  eqBands: EqBands;
+  eqEnabled: boolean;
   outputId: string;
   accentPalette: AccentPalette;
   settings: AppSettings;
+  performance: PerformanceProfile;
   t: Translations;
   onClose: () => void;
+  onOpenEqualizer: () => void;
   onChangeMode: (mode: NowPlayingMode) => void;
+  onChangeSeekbarStyle: (style: SeekbarStyle) => void;
+  onChangeVisualizerStyle: (style: VisualizerStyle) => void;
   onTogglePlay: () => void;
   onNext: () => void;
   onPrev: () => void;
@@ -81,65 +85,19 @@ interface NowPlayingSheetProps {
   onCycleRepeat: () => void;
   onToggleFavorite: (trackId: string) => void;
   onSelectTrack: (track: Track) => void;
+  onReorderQueue: (fromIndex: number, toIndex: number) => void;
   onSetPlaybackRate: (rate: number) => void;
   onSetSleepTimer: (minutes: number | null) => void;
-  onChangeEq: (bands: EqBands) => void;
-  onSelectOutput: (outputId: string) => void;
+  onSelectOutput: (id: string) => void;
   onUpdateTrackLyrics: (trackId: string, lyrics: LyricLine[]) => void;
+  onShareTrack: (track: Track) => void;
 }
-
-const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5];
-const SLEEP_OPTIONS: { labelKey?: 'sleepOff'; label?: string; value: number | null }[] = [
-  { labelKey: 'sleepOff', value: null },
-  { label: '5m', value: 5 },
-  { label: '15m', value: 15 },
-  { label: '30m', value: 30 },
-  { label: '45m', value: 45 },
-];
-
-const TRACK_CAROUSEL_VARIANTS = {
-  enter: (dir: 1 | -1) => ({
-    x: dir * 110,
-    rotate: dir * 8,
-    scale: 0.86,
-    opacity: 0,
-  }),
-  center: {
-    x: 0,
-    rotate: 0,
-    scale: 1,
-    opacity: 1,
-  },
-  exit: (dir: 1 | -1) => ({
-    x: dir * -115,
-    rotate: dir * -8,
-    scale: 0.82,
-    opacity: 0,
-    transition: { duration: 0.24, ease: [0.32, 0, 0.24, 1] as const },
-  }),
-};
-
-const TITLE_CROSS_VARIANTS = {
-  enter: (dir: 1 | -1) => ({
-    x: dir * 26,
-    opacity: 0,
-  }),
-  center: {
-    x: 0,
-    opacity: 1,
-  },
-  exit: (dir: 1 | -1) => ({
-    x: dir * -22,
-    opacity: 0,
-    transition: { duration: 0.14, ease: 'easeIn' as const },
-  }),
-};
 
 export function NowPlayingSheet({
   isOpen,
   track,
-  trackDirection,
   queue,
+  sourceName,
   isPlaying,
   currentTime,
   duration,
@@ -147,13 +105,17 @@ export function NowPlayingSheet({
   repeat,
   playbackRate,
   sleepMinutesLeft,
-  eqBands,
+  eqEnabled,
   outputId,
   accentPalette,
   settings,
+  performance,
   t,
   onClose,
+  onOpenEqualizer,
   onChangeMode,
+  onChangeSeekbarStyle,
+  onChangeVisualizerStyle,
   onTogglePlay,
   onNext,
   onPrev,
@@ -162,31 +124,39 @@ export function NowPlayingSheet({
   onCycleRepeat,
   onToggleFavorite,
   onSelectTrack,
+  onReorderQueue,
   onSetPlaybackRate,
   onSetSleepTimer,
-  onChangeEq,
   onSelectOutput,
   onUpdateTrackLyrics,
+  onShareTrack,
 }: NowPlayingSheetProps) {
-  const [activeUtility, setActiveUtility] = useState<UtilitySheetTab>(null);
+  const [isToolsOpen, setIsToolsOpen] = useState(false);
+  const [toolsInitialSection, setToolsInitialSection] =
+    useState<ToolsSectionAnchor | null>(null);
+  const [isLyricsOpen, setIsLyricsOpen] = useState(false);
   const [isEditingLyrics, setIsEditingLyrics] = useState(false);
   const [lyricsDraft, setLyricsDraft] = useState('');
-  const [swipeOffset, setSwipeOffset] = useState(0);
-  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
+  const [dismissDragY, setDismissDragY] = useState(0);
 
+  const dismissStartRef = useRef<{ x: number; y: number } | null>(null);
   const lrcFileInputRef = useRef<HTMLInputElement>(null);
   const lyricsStageRef = useRef<HTMLDivElement | null>(null);
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);
 
-  const stageMode = settings.nowPlayingMode;
+  const stageMode: NowPlayingMode =
+    settings.nowPlayingMode === 'turntable' ||
+    settings.nowPlayingMode === 'animated-glass'
+      ? settings.nowPlayingMode
+      : 'glass-cover';
+
   const activeLyricIdx = track
     ? getActiveLyricIndex(track.lyrics, currentTime)
     : -1;
 
-  // Scroll strictly inside the lyrics container only (never scrolls outer Now Playing viewport)
   useEffect(() => {
     if (
-      activeUtility === 'lyrics' &&
+      isLyricsOpen &&
       !isEditingLyrics &&
       activeLyricRef.current &&
       lyricsStageRef.current
@@ -202,9 +172,36 @@ export function NowPlayingSheet({
         behavior: 'smooth',
       });
     }
-  }, [activeLyricIdx, activeUtility, isEditingLyrics]);
+  }, [activeLyricIdx, isLyricsOpen, isEditingLyrics]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setIsToolsOpen(false);
+      setIsLyricsOpen(false);
+    }
+  }, [isOpen]);
 
   if (!track) return null;
+
+  const currentIdx = Math.max(
+    0,
+    queue.findIndex((item) => item.id === track.id)
+  );
+  const totalInQueue = Math.max(1, queue.length);
+  const prevTrack =
+    queue.length > 1
+      ? queue[(currentIdx - 1 + queue.length) % queue.length]
+      : null;
+  const nextTrack =
+    queue.length > 1 ? queue[(currentIdx + 1) % queue.length] : null;
+
+  const qualityLabel = getTrackQualityLabel(track);
+
+  const openToolsOverlay = (section: ToolsSectionAnchor | null = null) => {
+    setToolsInitialSection(section);
+    setIsLyricsOpen(false);
+    setIsToolsOpen(true);
+  };
 
   const handleSaveLyricsDraft = () => {
     const parsed = parseLrcOrPlainLyrics(lyricsDraft, duration);
@@ -223,77 +220,75 @@ export function NowPlayingSheet({
     }
   };
 
-  const modeTabs: { id: NowPlayingMode; label: string; icon: typeof Sparkles }[] = [
-    { id: 'glass-cover', label: t.modeGlassCover, icon: Sparkles },
-    { id: 'turntable', label: t.modeTurntable, icon: Disc3 },
-    { id: 'ambient-wave', label: t.modeAmbientWave, icon: AudioLines },
-  ];
+  const handleHeaderPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    dismissStartRef.current = { x: e.clientX, y: e.clientY };
+  };
 
-  const utilityButtons: {
-    id: Exclude<UtilitySheetTab, null>;
-    label: string;
-    icon: typeof Moon;
-    badge?: string;
-  }[] = [
-    {
-      id: 'sleep',
-      label: t.utilSleep,
-      icon: Moon,
-      badge: sleepMinutesLeft !== null ? `${sleepMinutesLeft}m` : undefined,
-    },
-    {
-      id: 'speed',
-      label: t.utilSpeed,
-      icon: Gauge,
-      badge: playbackRate !== 1 ? `${playbackRate}x` : undefined,
-    },
-    { id: 'queue', label: t.utilQueue, icon: ListMusic },
-    { id: 'lyrics', label: t.utilLyrics, icon: Quote },
-    { id: 'eq', label: t.utilEq, icon: Sliders },
-    { id: 'output', label: t.utilOutput, icon: Speaker },
-  ];
-
-  const getOutputIcon = (type: AudioOutputDevice['type']) => {
-    switch (type) {
-      case 'headphones':
-        return Headphones;
-      case 'airplay':
-        return Radio;
-      case 'turntable':
-        return Disc3;
-      default:
-        return Speaker;
+  const handleHeaderPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dismissStartRef.current) return;
+    const dy = e.clientY - dismissStartRef.current.y;
+    const dx = e.clientX - dismissStartRef.current.x;
+    if (dy > 8 && Math.abs(dy) > Math.abs(dx)) {
+      setDismissDragY(Math.min(240, dy));
     }
   };
 
-  const utilityTitle =
-    activeUtility === 'eq'
-      ? t.eqTitle
-      : activeUtility === 'output'
-        ? t.outputTitle
-        : activeUtility === 'sleep'
-          ? t.sleepTitle
-          : activeUtility === 'speed'
-            ? t.speedTitle
-            : activeUtility === 'queue'
-              ? t.queueTitle
-              : t.lyricsTitle;
+  const handleHeaderPointerUp = () => {
+    if (!dismissStartRef.current) return;
+    const shouldClose = dismissDragY > 88;
+    dismissStartRef.current = null;
+    setDismissDragY(0);
+    if (shouldClose) {
+      setIsToolsOpen(false);
+      setIsLyricsOpen(false);
+      onClose();
+    }
+  };
+
+  const hasActiveStudioTool =
+    sleepMinutesLeft !== null || playbackRate !== 1 || eqEnabled;
+
+  const nextStageMode = getNextNowPlayingMode(stageMode);
+  const nextStageLabel =
+    nextStageMode === 'turntable'
+      ? t.modeTurntable
+      : nextStageMode === 'animated-glass'
+        ? t.modeAnimatedGlass
+        : t.modeGlassCover;
+
+  const handleTapHaptic = () => triggerHaptic(settings.hapticFeedback, 10);
 
   return (
     <AnimatePresence>
       {isOpen && (
         <motion.div
-          layoutId="player-shell"
           role="dialog"
           aria-modal="true"
           aria-label="Now Playing"
           data-testid="now-playing-sheet"
-          transition={BOUNCY_SPRING}
+          data-stage-mode={stageMode}
+          initial={{ y: '100%', opacity: 0.7 }}
+          animate={{ y: dismissDragY, opacity: 1 - dismissDragY / 620 }}
+          exit={{ y: '100%', opacity: 0.5 }}
+          transition={
+            dismissDragY > 0
+              ? { duration: 0 }
+              : { type: 'spring', stiffness: 360, damping: 32, mass: 0.85 }
+          }
           className="fixed inset-0 z-50 h-[100dvh] overflow-hidden flex flex-col accent-transition"
           style={{
-            background: `linear-gradient(180deg, ${accentPalette.accentSoft} 0%, ${accentPalette.canvasBg} 44%, ${accentPalette.cardSurface} 100%)`,
+            backgroundColor: 'var(--canvas)',
           }}
         >
+          {/* Subtle top studio cover-art radial wash (GPU-light gradient, zero full-screen blur) */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background: `radial-gradient(ellipse 92% 54% at 50% 18%, ${accentPalette.auraPrimary} 0%, transparent 68%)`,
+            }}
+          />
+
           <input
             ref={lrcFileInputRef}
             type="file"
@@ -309,853 +304,698 @@ export function NowPlayingSheet({
             }}
           />
 
-          {/* Multi-Layered Bass-Reactive Ambient Breathing Aura behind Centerpiece */}
-          <AmbientBreathingAura palette={accentPalette} isPlaying={isPlaying} />
+          {/* Main 100dvh Zero-Scroll Column */}
+          <div className="relative z-10 w-full max-w-lg mx-auto flex-1 min-h-0 flex flex-col justify-between px-4 sm:px-6 pt-2 pb-0">
+            {/* 1. Top Bar (Swipe-down handle + Bubble Back + Queue Dropdown + Share + 3-Mode Toggle) */}
+            <div
+              onPointerDown={handleHeaderPointerDown}
+              onPointerMove={handleHeaderPointerMove}
+              onPointerUp={handleHeaderPointerUp}
+              onPointerCancel={() => {
+                dismissStartRef.current = null;
+                setDismissDragY(0);
+              }}
+              className="shrink-0 touch-none select-none"
+            >
+              <div
+                className="w-10 h-1 rounded-full mx-auto mb-2 opacity-35"
+                style={{ backgroundColor: 'var(--ink-secondary)' }}
+              />
 
-          {/* Fixed-viewport 100dvh inner flex column: zero vertical scroll required */}
-          <div className="relative z-10 w-full max-w-xl mx-auto flex-1 min-h-0 flex flex-col justify-between px-3 sm:px-7 pt-2.5 pb-4 sm:pb-5 gap-2">
-            {/* 1. Top Bar with 3-Way Spring Mode Switcher */}
-            <div className="shrink-0">
-              <div className="w-10 h-1 rounded-full bg-[#1D2238]/15 mx-auto mb-2" />
-              <div className="flex items-center justify-between gap-1.5 sm:gap-2">
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.88 }}
+              <div className="flex items-center justify-between gap-2">
+                {/* Universal White-Ringed Bubble Back Button */}
+                <BubbleBackButton
                   onClick={() => {
-                    setActiveUtility(null);
+                    setIsToolsOpen(false);
+                    setIsLyricsOpen(false);
                     onClose();
                   }}
-                  aria-label="Collapse Now Playing sheet"
-                  className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/80 hover:bg-white text-[#1D2238] flex items-center justify-center shadow-xs shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                  ariaLabel={t.backBtn}
+                  hapticEnabled={settings.hapticFeedback}
+                  testId="close-now-playing"
+                />
+
+                {/* Centered Source Dropdown & Track Index (Auto-Scrolling Single-Line Header, Zero Ellipsis) */}
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.94 }}
+                  transition={BOUNCY_SPRING}
+                  onClick={() => {
+                    handleTapHaptic();
+                    openToolsOverlay('queue');
+                  }}
+                  data-testid="now-playing-queue-dropdown"
+                  className="min-w-0 max-w-[205px] px-3 py-1.5 rounded-full flex flex-col items-center justify-center cursor-pointer accent-transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                  style={{
+                    backgroundColor: 'var(--surface)',
+                    border: '1px solid var(--border-subtle)',
+                  }}
                 >
-                  <ChevronDown className="w-5 h-5" />
+                  <span
+                    className="flex items-center gap-1 text-[11px] font-semibold w-full max-w-full"
+                    style={{ color: 'var(--ink)' }}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <MarqueeText
+                        text={sourceName}
+                        className="text-[11px] font-semibold"
+                        style={{ color: 'var(--ink)' }}
+                      />
+                    </span>
+                    <ChevronDown className="w-3 h-3 shrink-0 opacity-70" />
+                  </span>
+                  <span
+                    className="text-[10px] font-medium tabular-nums leading-tight"
+                    style={{ color: 'var(--ink-secondary)' }}
+                  >
+                    {currentIdx + 1} {t.ofWord} {totalInQueue}
+                  </span>
                 </motion.button>
 
-                {/* 3-Way Segmented Pill Switcher: Glass Cover / Turntable / Ambient Wave */}
-                <div
-                  role="tablist"
-                  aria-label="Now Playing visual mode"
-                  data-testid="now-playing-mode-switcher"
-                  className="inline-flex items-center p-1 rounded-full bg-white/80 shadow-xs shrink min-w-0"
-                >
-                  {modeTabs.map((tab) => {
-                    const Icon = tab.icon;
-                    const active = stageMode === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        onClick={() => onChangeMode(tab.id)}
-                        className={`relative min-h-[34px] px-2 sm:px-3.5 py-1 rounded-full text-[10.5px] sm:text-xs font-semibold inline-flex items-center gap-1 sm:gap-1.5 whitespace-nowrap transition-colors duration-150 cursor-pointer ${
-                          active
-                            ? 'text-white'
-                            : 'text-[#545C7A] hover:text-[#1D2238]'
-                        }`}
-                      >
-                        {active && (
-                          <motion.span
-                            layoutId="stage-mode-pill"
-                            transition={BOUNCY_SPRING}
-                            className="absolute inset-0 rounded-full accent-transition"
-                            style={{ backgroundColor: 'var(--accent)' }}
-                          />
-                        )}
-                        <Icon
-                          className={`w-3 h-3 sm:w-3.5 sm:h-3.5 relative z-10 shrink-0 ${
-                            active ? 'inline-block' : 'hidden sm:inline-block'
-                          }`}
-                        />
-                        <span className="relative z-10">{tab.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+                {/* Right Action Cluster: Share + 3-Mode View Toggle (Carousel -> Turntable -> Animated Glass) */}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.88 }}
+                    transition={BOUNCY_SPRING}
+                    onClick={() => {
+                      handleTapHaptic();
+                      onShareTrack(track);
+                    }}
+                    data-testid="now-playing-share-btn"
+                    aria-label={t.shareTrack}
+                    className="w-10 h-10 rounded-full flex items-center justify-center cursor-pointer accent-transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                    style={{
+                      backgroundColor: 'var(--surface)',
+                      border: '1px solid var(--border-subtle)',
+                      color: 'var(--ink)',
+                    }}
+                  >
+                    <Share2 className="w-[17px] h-[17px]" />
+                  </motion.button>
 
-                <FavoriteHeartButton
-                  isFavorite={track.isFavorite}
-                  size="md"
-                  testId="now-playing-heart-btn"
-                  ariaLabel={
-                    track.isFavorite
-                      ? `Remove ${track.title} from favorites`
-                      : `Add ${track.title} to favorites`
-                  }
-                  onToggle={() => onToggleFavorite(track.id)}
-                  className="w-9 h-9 sm:w-10 sm:h-10 bg-white/80 hover:bg-white shadow-xs shrink-0"
-                />
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.88 }}
+                    transition={BOUNCY_SPRING}
+                    onClick={() => {
+                      handleTapHaptic();
+                      onChangeMode(nextStageMode);
+                    }}
+                    data-testid="now-playing-mode-toggle"
+                    aria-label={nextStageLabel}
+                    title={nextStageLabel}
+                    className="w-10 h-10 rounded-full flex items-center justify-center cursor-pointer accent-transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                    style={{
+                      backgroundColor:
+                        stageMode !== 'glass-cover'
+                          ? 'var(--accent)'
+                          : 'var(--surface)',
+                      border: '1px solid var(--border-subtle)',
+                      color:
+                        stageMode !== 'glass-cover' ? '#FFFFFF' : 'var(--ink)',
+                    }}
+                  >
+                    {stageMode === 'glass-cover' ? (
+                      <Disc3 className="w-[18px] h-[18px]" />
+                    ) : stageMode === 'turntable' ? (
+                      <Sparkles className="w-[18px] h-[18px]" />
+                    ) : (
+                      <Layers className="w-[18px] h-[18px]" />
+                    )}
+                  </motion.button>
+                </div>
               </div>
             </div>
 
-            {/* 2. Centerpiece Stage with Cinematic Spring Track-Carousel & Swipe Gesture */}
-            <div
-              className="flex-1 min-h-0 flex items-center justify-center py-1 relative overflow-visible"
-              onPointerDown={(e) => {
-                if (stageMode === 'turntable') return;
-                swipeStartRef.current = { x: e.clientX, y: e.clientY };
-              }}
-              onPointerMove={(e) => {
-                if (!swipeStartRef.current || stageMode === 'turntable') return;
-                const dx = e.clientX - swipeStartRef.current.x;
-                const dy = e.clientY - swipeStartRef.current.y;
-                if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.15) {
-                  setSwipeOffset(Math.max(-90, Math.min(90, dx * 0.65)));
-                }
-              }}
-              onPointerUp={(e) => {
-                if (!swipeStartRef.current || stageMode === 'turntable') return;
-                const dx = e.clientX - swipeStartRef.current.x;
-                const dy = e.clientY - swipeStartRef.current.y;
-                swipeStartRef.current = null;
-                setSwipeOffset(0);
-                if (Math.abs(dx) > 64 && Math.abs(dx) > Math.abs(dy) * 1.3) {
-                  if (dx < 0) onNext();
-                  else onPrev();
-                }
-              }}
-              onPointerCancel={() => {
-                swipeStartRef.current = null;
-                setSwipeOffset(0);
-              }}
-            >
+            {/* 2. Large Hero Centerpiece Stage (3 Modes: Cover Carousel / Vinyl Turntable / Animated Glass) */}
+            <div className="flex-1 min-h-0 flex items-center justify-center py-1.5">
               <AnimatePresence mode="wait" initial={false}>
                 {stageMode === 'glass-cover' && (
                   <motion.div
-                    key="glass-cover-mode"
-                    initial={{ opacity: 0, scale: 0.92 }}
+                    key="mode-carousel"
+                    initial={{ opacity: 0, scale: 0.94 }}
                     animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.94, transition: { duration: 0.12 } }}
-                    transition={BOUNCY_SPRING}
-                    className="w-full flex items-center justify-center relative"
+                    exit={{ opacity: 0, scale: 0.94 }}
+                    transition={{ duration: 0.16, ease: 'easeOut' }}
+                    className="w-full flex items-center justify-center pb-3"
                   >
-                    <AnimatePresence
-                      mode="popLayout"
-                      custom={trackDirection}
-                      initial={false}
-                    >
-                      <motion.div
-                        key={`glass-track-${track.id}`}
-                        custom={trackDirection}
-                        variants={TRACK_CAROUSEL_VARIANTS}
-                        initial="enter"
-                        animate={{
-                          ...TRACK_CAROUSEL_VARIANTS.center,
-                          x: swipeOffset,
-                          rotate: swipeOffset * 0.08,
-                        }}
-                        exit="exit"
-                        transition={BOUNCY_SPRING}
-                        data-testid="track-carousel-card"
-                        className="w-full flex items-center justify-center will-change-transform"
-                      >
-                        <GlassCover
-                          track={track}
-                          palette={accentPalette}
-                          isPlaying={isPlaying}
-                          tiltHint={t.tiltHint}
-                          onTogglePlay={onTogglePlay}
-                        />
-                      </motion.div>
-                    </AnimatePresence>
+                    <CoverCarouselStage
+                      track={track}
+                      prevTrack={prevTrack}
+                      nextTrack={nextTrack}
+                      palette={accentPalette}
+                      isPlaying={isPlaying}
+                      seekbarStyle={settings.seekbarStyle}
+                      visualizerStyle={settings.visualizerStyle}
+                      performance={performance}
+                      hapticFeedback={settings.hapticFeedback}
+                      t={t}
+                      onSwipeNext={() => {
+                        handleTapHaptic();
+                        onNext();
+                      }}
+                      onSwipePrev={() => {
+                        handleTapHaptic();
+                        onPrev();
+                      }}
+                      onToggleFavorite={() => {
+                        handleTapHaptic();
+                        onToggleFavorite(track.id);
+                      }}
+                      onOpenOptions={() => {
+                        handleTapHaptic();
+                        openToolsOverlay('style');
+                      }}
+                      onSelectSeekbarStyle={onChangeSeekbarStyle}
+                      onSelectVisualizerStyle={onChangeVisualizerStyle}
+                    />
                   </motion.div>
                 )}
 
                 {stageMode === 'turntable' && (
                   <motion.div
-                    key="turntable-mode"
-                    initial={{ opacity: 0, scale: 0.92 }}
+                    key="mode-turntable"
+                    initial={{ opacity: 0, scale: 0.94 }}
                     animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.94, transition: { duration: 0.12 } }}
-                    transition={BOUNCY_SPRING}
-                    className="w-full max-w-[290px] sm:max-w-[320px] flex items-center justify-center relative"
+                    exit={{ opacity: 0, scale: 0.94 }}
+                    transition={{ duration: 0.16, ease: 'easeOut' }}
+                    className="w-full flex items-center justify-center"
                   >
-                    <AnimatePresence
-                      mode="popLayout"
-                      custom={trackDirection}
-                      initial={false}
-                    >
-                      <motion.div
-                        key={`turntable-track-${track.id}`}
-                        custom={trackDirection}
-                        variants={TRACK_CAROUSEL_VARIANTS}
-                        initial="enter"
-                        animate="center"
-                        exit="exit"
-                        transition={BOUNCY_SPRING}
-                        className="w-full flex items-center justify-center will-change-transform"
-                      >
-                        <Turntable
-                          track={track}
-                          palette={accentPalette}
-                          isPlaying={isPlaying}
-                          playbackRate={playbackRate}
-                          vinylRpm={settings.vinylRpm}
-                          scratchSensitivity={settings.scratchSensitivity}
-                          physics="bouncy"
-                          currentTime={currentTime}
-                          duration={duration}
-                          onTogglePlay={onTogglePlay}
-                          onScrubTime={onSeek}
-                        />
-                      </motion.div>
-                    </AnimatePresence>
+                    <Turntable
+                      track={track}
+                      palette={accentPalette}
+                      isPlaying={isPlaying}
+                      playbackRate={playbackRate}
+                      vinylRpm={settings.vinylRpm}
+                      tonearmPauseBehavior={settings.tonearmPauseBehavior}
+                      scratchSensitivity={settings.scratchSensitivity}
+                      physics={settings.animationPhysics}
+                      currentTime={currentTime}
+                      duration={duration}
+                      onTogglePlay={() => {
+                        handleTapHaptic();
+                        onTogglePlay();
+                      }}
+                      onScrubTime={onSeek}
+                    />
                   </motion.div>
                 )}
 
-                {stageMode === 'ambient-wave' && (
+                {stageMode === 'animated-glass' && (
                   <motion.div
-                    key="ambient-wave-mode"
-                    initial={{ opacity: 0, scale: 0.92 }}
+                    key="mode-animated-glass"
+                    initial={{ opacity: 0, scale: 0.94 }}
                     animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.94, transition: { duration: 0.12 } }}
-                    transition={BOUNCY_SPRING}
-                    className="w-full flex items-center justify-center relative"
+                    exit={{ opacity: 0, scale: 0.94 }}
+                    transition={{ duration: 0.16, ease: 'easeOut' }}
+                    className="w-full flex items-center justify-center pb-2"
                   >
-                    <AnimatePresence
-                      mode="popLayout"
-                      custom={trackDirection}
-                      initial={false}
-                    >
-                      <motion.div
-                        key={`wave-track-${track.id}`}
-                        custom={trackDirection}
-                        variants={TRACK_CAROUSEL_VARIANTS}
-                        initial="enter"
-                        animate={{
-                          ...TRACK_CAROUSEL_VARIANTS.center,
-                          x: swipeOffset,
-                          rotate: swipeOffset * 0.06,
-                        }}
-                        exit="exit"
-                        transition={BOUNCY_SPRING}
-                        className="w-full flex items-center justify-center will-change-transform"
-                      >
-                        <AmbientWave
-                          track={track}
-                          palette={accentPalette}
-                          isPlaying={isPlaying}
-                        />
-                      </motion.div>
-                    </AnimatePresence>
+                    <AnimatedGlassStage
+                      track={track}
+                      palette={accentPalette}
+                      isPlaying={isPlaying}
+                      auraIntensity={settings.auraIntensity}
+                      seekbarStyle={settings.seekbarStyle}
+                      visualizerStyle={settings.visualizerStyle}
+                      performance={performance}
+                      hapticFeedback={settings.hapticFeedback}
+                      t={t}
+                      onToggleFavorite={() => {
+                        handleTapHaptic();
+                        onToggleFavorite(track.id);
+                      }}
+                      onSelectSeekbarStyle={onChangeSeekbarStyle}
+                      onSelectVisualizerStyle={onChangeVisualizerStyle}
+                    />
                   </motion.div>
                 )}
               </AnimatePresence>
             </div>
 
-            {/* 3. Synchronized Cross-Sliding Track Title, Elastic Scrubber, Transport & Utility Dock */}
-            <div className="shrink-0 space-y-2.5 sm:space-y-3 relative">
-              <div className="text-center px-2 overflow-hidden min-h-[48px] flex items-center justify-center">
-                <AnimatePresence
-                  mode="wait"
-                  custom={trackDirection}
-                  initial={false}
-                >
-                  <motion.div
-                    key={`title-${track.id}`}
-                    custom={trackDirection}
-                    variants={TITLE_CROSS_VARIANTS}
-                    initial="enter"
-                    animate="center"
-                    exit="exit"
-                    transition={BOUNCY_SPRING}
-                    className="w-full space-y-0.5 will-change-transform"
-                  >
-                    <h2
-                      data-testid="now-playing-title"
-                      className="font-serif text-xl sm:text-2xl font-semibold text-[#1D2238] leading-tight truncate"
-                    >
-                      {track.title}
-                    </h2>
-                    <p className="text-xs sm:text-sm text-[#545C7A] truncate">
-                      {track.artist} · {track.albumTitle}
-                    </p>
-                  </motion.div>
-                </AnimatePresence>
+            {/* 3. Marquee Title + Artist/Album + 8-Style Animated Seekbar + Strict LTR Transport + Centered Tools Pill */}
+            <div className="shrink-0 space-y-2.5 pb-1.5">
+              {/* Auto-Scrolling Marquee Title & Artist · Album (Zero Ellipsis) */}
+              <div className="text-center px-2 space-y-0.5">
+                <MarqueeText
+                  text={track.title}
+                  className="font-serif text-[21px] sm:text-[25px] font-semibold leading-tight"
+                  style={{ color: 'var(--ink)' }}
+                />
+                <MarqueeText
+                  text={
+                    track.albumTitle
+                      ? `${track.artist} · ${track.albumTitle}`
+                      : track.artist
+                  }
+                  className="text-xs sm:text-sm font-medium"
+                  style={{ color: 'var(--ink-secondary)' }}
+                />
               </div>
 
-              {/* Strict LTR Wrapper for Progress Bar & Playback Controls (never reversed in Persian RTL) */}
+              {/* Strict LTR 8-Style Seekbar + Transport Row */}
               <div
                 dir="ltr"
                 data-testid="now-playing-ltr-controls"
-                className="space-y-2.5 sm:space-y-3"
+                className="space-y-2.5"
               >
-                <SpectrumScrubber
+                <WavySeekbar
                   currentTime={currentTime}
                   duration={duration}
                   isPlaying={isPlaying}
-                  expanded={false}
-                  visualizerStyle={settings.visualizerStyle}
+                  palette={accentPalette}
+                  qualityLabel={qualityLabel}
+                  seekbarStyle={settings.seekbarStyle}
+                  performance={performance}
                   onSeek={onSeek}
                 />
 
-                {/* Transport Controls: Shuffle (far left) · Prev (left) · Play/Pause (center) · Next (right) · Repeat (far right) */}
+                {/* Tactile Transport Row (Strict LTR: Shuffle | Prev | Play/Pause Halo | Next | Repeat) */}
                 <div
                   dir="ltr"
                   data-testid="transport-controls-row"
-                  className="flex items-center justify-center gap-3 sm:gap-5"
+                  className="flex items-center justify-center gap-3 sm:gap-5 pt-0.5"
                 >
                   <motion.button
                     type="button"
-                    whileHover={{ scale: 1.08 }}
-                    whileTap={{ scale: 0.84 }}
+                    data-testid="transport-btn-shuffle"
+                    whileTap={{ scale: 0.9 }}
                     transition={BOUNCY_SPRING}
-                    onClick={onToggleShuffle}
+                    onClick={() => {
+                      handleTapHaptic();
+                      onToggleShuffle();
+                    }}
                     aria-label="Toggle shuffle"
                     aria-pressed={shuffle}
-                    data-testid="transport-btn-shuffle"
                     className="w-10 h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                     style={{
                       backgroundColor: shuffle
                         ? 'var(--accent-tint)'
                         : 'transparent',
-                      color: shuffle ? 'var(--accent)' : '#545C7A',
+                      color: shuffle ? 'var(--accent)' : 'var(--ink-secondary)',
                     }}
                   >
-                    <Shuffle className="w-4 h-4 sm:w-5 sm:h-5" />
+                    <Shuffle className="w-[18px] h-[18px]" />
                   </motion.button>
 
                   <motion.button
                     type="button"
-                    whileHover={{ scale: 1.07 }}
-                    whileTap={{ scale: 0.84 }}
-                    transition={BOUNCY_SPRING}
-                    onClick={onPrev}
-                    aria-label="Previous track"
                     data-testid="transport-btn-prev"
-                    className="w-11 h-11 rounded-full bg-[var(--surface)] hover:bg-white text-[#1D2238] flex items-center justify-center shadow-xs accent-transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                    whileTap={{ scale: 0.9 }}
+                    transition={BOUNCY_SPRING}
+                    onClick={() => {
+                      handleTapHaptic();
+                      onPrev();
+                    }}
+                    aria-label="Previous track"
+                    className="w-12 h-12 rounded-full flex items-center justify-center cursor-pointer accent-transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                    style={{
+                      backgroundColor: 'var(--surface)',
+                      border: '1px solid var(--border-subtle)',
+                      color: 'var(--ink)',
+                    }}
                   >
                     <SkipBack className="w-5 h-5 fill-current" />
                   </motion.button>
 
-                  <motion.button
-                    type="button"
-                    whileHover={{ scale: 1.06 }}
-                    whileTap={{ scale: 0.86 }}
-                    transition={BOUNCY_SPRING}
-                    onClick={onTogglePlay}
-                    aria-label={isPlaying ? 'Pause playback' : 'Start playback'}
-                    data-testid="transport-btn-play"
-                    className="w-14 h-14 sm:w-16 sm:h-16 rounded-full text-white flex items-center justify-center accent-transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--accent)]"
-                    style={{
-                      backgroundColor: 'var(--accent)',
-                      boxShadow: '0 14px 28px -8px rgba(var(--accent-rgb), 0.55)',
-                    }}
-                  >
-                    {isPlaying ? (
-                      <Pause className="w-6 h-6 sm:w-7 sm:h-7 fill-current" />
-                    ) : (
-                      <Play className="w-6 h-6 sm:w-7 sm:h-7 fill-current ml-0.5" />
-                    )}
-                  </motion.button>
+                  {/* Tactile Play/Pause with Soft Halo Ring & Morphing Icon */}
+                  <div className="relative flex items-center justify-center">
+                    <motion.span
+                      aria-hidden="true"
+                      animate={{
+                        scale: isPlaying ? 1.16 : 1.0,
+                        opacity: isPlaying ? 0.34 : 0.14,
+                      }}
+                      transition={{ duration: 0.45, ease: 'easeOut' }}
+                      className="pointer-events-none absolute inset-0 rounded-full will-change-transform"
+                      style={{
+                        backgroundColor: 'var(--accent)',
+                      }}
+                    />
+                    <motion.button
+                      type="button"
+                      data-testid="transport-btn-play"
+                      whileTap={{ scale: 0.92 }}
+                      transition={BOUNCY_SPRING}
+                      onClick={() => {
+                        handleTapHaptic();
+                        onTogglePlay();
+                      }}
+                      aria-label={isPlaying ? 'Pause' : 'Play'}
+                      className="relative z-10 w-[60px] h-[60px] rounded-full text-white flex items-center justify-center accent-transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--accent)]"
+                      style={{
+                        backgroundColor: 'var(--accent)',
+                        boxShadow: `0 12px 26px -8px rgba(${accentPalette.rgb.join(',')}, 0.55)`,
+                      }}
+                    >
+                      <AnimatePresence mode="wait" initial={false}>
+                        {isPlaying ? (
+                          <motion.span
+                            key="icon-pause"
+                            initial={{ scale: 0.65, rotate: -20, opacity: 0 }}
+                            animate={{ scale: 1, rotate: 0, opacity: 1 }}
+                            exit={{ scale: 0.65, rotate: 20, opacity: 0 }}
+                            transition={{ duration: 0.14 }}
+                          >
+                            <Pause className="w-6 h-6 fill-current" />
+                          </motion.span>
+                        ) : (
+                          <motion.span
+                            key="icon-play"
+                            initial={{ scale: 0.65, rotate: 20, opacity: 0 }}
+                            animate={{ scale: 1, rotate: 0, opacity: 1 }}
+                            exit={{ scale: 0.65, rotate: -20, opacity: 0 }}
+                            transition={{ duration: 0.14 }}
+                          >
+                            <Play className="w-6 h-6 fill-current ml-0.5" />
+                          </motion.span>
+                        )}
+                      </AnimatePresence>
+                    </motion.button>
+                  </div>
 
                   <motion.button
                     type="button"
-                    whileHover={{ scale: 1.07 }}
-                    whileTap={{ scale: 0.84 }}
-                    transition={BOUNCY_SPRING}
-                    onClick={onNext}
-                    aria-label="Next track"
                     data-testid="transport-btn-next"
-                    className="w-11 h-11 rounded-full bg-[var(--surface)] hover:bg-white text-[#1D2238] flex items-center justify-center shadow-xs accent-transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                    whileTap={{ scale: 0.9 }}
+                    transition={BOUNCY_SPRING}
+                    onClick={() => {
+                      handleTapHaptic();
+                      onNext();
+                    }}
+                    aria-label="Next track"
+                    className="w-12 h-12 rounded-full flex items-center justify-center cursor-pointer accent-transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                    style={{
+                      backgroundColor: 'var(--surface)',
+                      border: '1px solid var(--border-subtle)',
+                      color: 'var(--ink)',
+                    }}
                   >
                     <SkipForward className="w-5 h-5 fill-current" />
                   </motion.button>
 
                   <motion.button
                     type="button"
-                    whileHover={{ scale: 1.08 }}
-                    whileTap={{ scale: 0.84 }}
-                    transition={BOUNCY_SPRING}
-                    onClick={onCycleRepeat}
-                    aria-label={`Repeat mode: ${repeat}`}
                     data-testid="transport-btn-repeat"
+                    whileTap={{ scale: 0.9 }}
+                    transition={BOUNCY_SPRING}
+                    onClick={() => {
+                      handleTapHaptic();
+                      onCycleRepeat();
+                    }}
+                    aria-label={`Repeat mode: ${repeat}`}
                     className="w-10 h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                     style={{
                       backgroundColor:
                         repeat !== 'off' ? 'var(--accent-tint)' : 'transparent',
-                      color: repeat !== 'off' ? 'var(--accent)' : '#545C7A',
+                      color:
+                        repeat !== 'off'
+                          ? 'var(--accent)'
+                          : 'var(--ink-secondary)',
                     }}
                   >
                     {repeat === 'one' ? (
-                      <Repeat1 className="w-4 h-4 sm:w-5 sm:h-5" />
+                      <Repeat1 className="w-[18px] h-[18px]" />
                     ) : (
-                      <Repeat className="w-4 h-4 sm:w-5 sm:h-5" />
+                      <Repeat className="w-[18px] h-[18px]" />
                     )}
                   </motion.button>
                 </div>
               </div>
 
-              {/* Pinned Bottom 6-Button Utility Dock (ALWAYS visible, zero scroll!) */}
-              <div
-                role="toolbar"
-                aria-label="Player utilities"
-                data-testid="now-playing-utility-dock"
-                className="relative z-40 grid grid-cols-6 gap-1 p-1.5 rounded-[22px] bg-white/75 ring-1 ring-white/85 shadow-xs"
-              >
-                {utilityButtons.map((btn) => {
-                  const Icon = btn.icon;
-                  const active = activeUtility === btn.id;
-                  return (
-                    <motion.button
-                      key={btn.id}
-                      type="button"
-                      whileTap={{ scale: 0.88 }}
-                      transition={BOUNCY_SPRING}
-                      onClick={() => {
-                        setActiveUtility(active ? null : btn.id);
-                        setIsEditingLyrics(false);
-                      }}
-                      aria-pressed={active}
-                      data-testid={`utility-btn-${btn.id}`}
-                      className={`relative min-h-[50px] rounded-[16px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
-                        active
-                          ? 'text-white'
-                          : 'text-[#545C7A] hover:bg-white/60 hover:text-[#1D2238]'
-                      }`}
-                    >
-                      {active && (
-                        <motion.span
-                          layoutId="utility-dock-active-pill"
-                          transition={BOUNCY_SPRING}
-                          className="absolute inset-0 rounded-[16px] accent-transition"
-                          style={{ backgroundColor: 'var(--accent)' }}
-                        />
-                      )}
-                      <Icon className="w-4 h-4 relative z-10" />
-                      <span className="text-[10px] font-semibold tracking-tight relative z-10 truncate max-w-full px-0.5">
-                        {btn.badge || btn.label}
-                      </span>
-                    </motion.button>
-                  );
-                })}
+              {/* Single Centered Sleek Glass "Tools / ابزارها" Pill Button */}
+              <div className="flex items-center justify-center pt-1">
+                <motion.button
+                  type="button"
+                  whileHover={{ scale: 1.03 }}
+                  whileTap={{ scale: 0.93 }}
+                  transition={BOUNCY_SPRING}
+                  onClick={() => {
+                    handleTapHaptic();
+                    openToolsOverlay(null);
+                  }}
+                  data-testid="now-playing-tools-btn"
+                  aria-expanded={isToolsOpen}
+                  className="min-h-[38px] px-5 py-2 rounded-full text-xs sm:text-[13px] font-semibold inline-flex items-center justify-center gap-2 backdrop-blur-md cursor-pointer accent-transition shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                  style={{
+                    backgroundColor: 'rgba(var(--surface-rgb), 0.78)',
+                    border: '1px solid var(--border-subtle)',
+                    color: 'var(--ink)',
+                  }}
+                >
+                  <SlidersHorizontal
+                    className="w-3.5 h-3.5 shrink-0"
+                    style={{ color: 'var(--accent)' }}
+                  />
+                  <span>{t.toolsButtonLabel}</span>
+                  {hasActiveStudioTool && (
+                    <span
+                      aria-hidden="true"
+                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                      style={{ backgroundColor: 'var(--accent)' }}
+                    />
+                  )}
+                </motion.button>
               </div>
             </div>
 
-            {/* Instant No-Scroll Floating Frosted-Glass Utility Overlay Modal anchored right above Utility Dock */}
-            <AnimatePresence>
-              {activeUtility && (
-                <>
-                  {/* Subtle tap-outside dismiss scrim */}
-                  <motion.div
-                    key="utility-backdrop"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 0.16 }}
-                    onClick={() => {
-                      setActiveUtility(null);
-                      setIsEditingLyrics(false);
-                    }}
-                    className="fixed inset-0 z-20 bg-[#1D2238]/12"
-                    aria-hidden="true"
-                  />
+            {/* 4. Curved Translucent Bottom "Lyric" Pull-Up Arch */}
+            <div className="shrink-0 flex justify-center pt-0.5">
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.96 }}
+                transition={BOUNCY_SPRING}
+                onClick={() => {
+                  handleTapHaptic();
+                  setIsToolsOpen(false);
+                  setIsLyricsOpen(true);
+                }}
+                data-testid="lyric-pullup-arch"
+                className="w-[70%] max-w-[250px] h-[34px] rounded-t-[26px] flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer accent-transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                style={{
+                  backgroundColor: 'var(--surface)',
+                  borderTop: '1px solid var(--border-subtle)',
+                  borderLeft: '1px solid var(--border-subtle)',
+                  borderRight: '1px solid var(--border-subtle)',
+                  color: 'var(--ink-secondary)',
+                }}
+              >
+                <ChevronUp className="w-3.5 h-3.5" />
+                <Quote className="w-3 h-3" style={{ color: 'var(--accent)' }} />
+                <span>{t.lyricDrawerLabel}</span>
+              </motion.button>
+            </div>
+          </div>
 
-                  <motion.div
-                    key={`utility-popup-${activeUtility}`}
-                    data-testid="utility-popup-overlay"
-                    initial={{ opacity: 0, y: 24, scale: 0.94 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: 16, scale: 0.95 }}
-                    transition={POPUP_SPRING}
-                    className="absolute inset-x-4 sm:inset-x-7 bottom-[78px] sm:bottom-[84px] z-30 frosted-modal rounded-[26px] p-4 sm:p-5 ring-1 ring-white/90 space-y-3"
+          {/* 5. Full-Screen Tools & Studio Overlay (Style & Visualizer, Audio & EQ, Timer & Output, Queue) */}
+          <ToolsStudioOverlay
+            isOpen={isToolsOpen}
+            initialSection={toolsInitialSection}
+            track={track}
+            queue={queue}
+            isPlaying={isPlaying}
+            playbackRate={playbackRate}
+            sleepMinutesLeft={sleepMinutesLeft}
+            eqEnabled={eqEnabled}
+            outputId={outputId}
+            accentPalette={accentPalette}
+            settings={settings}
+            performance={performance}
+            t={t}
+            onClose={() => setIsToolsOpen(false)}
+            onOpenEqualizer={onOpenEqualizer}
+            onChangeSeekbarStyle={onChangeSeekbarStyle}
+            onChangeVisualizerStyle={onChangeVisualizerStyle}
+            onSetPlaybackRate={onSetPlaybackRate}
+            onSetSleepTimer={onSetSleepTimer}
+            onSelectOutput={onSelectOutput}
+            onSelectTrack={(item) => {
+              onSelectTrack(item);
+              setIsToolsOpen(false);
+            }}
+            onReorderQueue={onReorderQueue}
+          />
+
+          {/* 6. Floating Synced Lyrics Sheet (Triggered from Bottom Curved Arch) */}
+          <AnimatePresence>
+            {isLyricsOpen && (
+              <>
+                <motion.div
+                  key="lyrics-backdrop"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.14 }}
+                  onClick={() => setIsLyricsOpen(false)}
+                  className="fixed inset-0 z-40 bg-black/40"
+                />
+
+                <motion.div
+                  key="utility-popup-lyrics"
+                  role="dialog"
+                  aria-label={t.lyricsTitle}
+                  data-testid="now-playing-utility-popup"
+                  initial={{ opacity: 0, y: 36, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{
+                    opacity: 0,
+                    y: 28,
+                    scale: 0.96,
+                    transition: { duration: 0.15, ease: 'easeIn' },
+                  }}
+                  transition={POPUP_SPRING}
+                  className="fixed inset-x-3 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 bottom-4 z-50 w-auto sm:w-[460px] max-h-[68dvh] frosted-modal rounded-[26px] p-4 sm:p-5 flex flex-col overflow-hidden"
+                >
+                  <div
+                    className="flex items-center justify-between gap-2 pb-3 border-b shrink-0"
+                    style={{ borderColor: 'var(--border-subtle)' }}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="font-serif text-lg font-semibold text-[#1D2238]">
-                        {utilityTitle}
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <BubbleBackButton
+                        size="sm"
+                        onClick={() => setIsLyricsOpen(false)}
+                        ariaLabel={t.backBtn}
+                        hapticEnabled={settings.hapticFeedback}
+                        testId="utility-drawer-back-btn"
+                      />
+                      <h3
+                        className="font-serif text-lg font-semibold leading-snug text-wrap-full"
+                        style={{ color: 'var(--ink)' }}
+                      >
+                        {t.lyricsTitle}
                       </h3>
-
-                      <div className="flex items-center gap-1.5">
-                        {activeUtility === 'lyrics' && (
-                          <>
-                            <motion.button
-                              type="button"
-                              whileTap={{ scale: 0.92 }}
-                              onClick={() => lrcFileInputRef.current?.click()}
-                              className="min-h-[34px] px-3 rounded-full bg-white/85 hover:bg-white text-xs font-semibold text-[#1D2238] inline-flex items-center gap-1.5 cursor-pointer"
-                            >
-                              <Upload className="w-3.5 h-3.5" />
-                              <span>{t.importLrc}</span>
-                            </motion.button>
-                            <motion.button
-                              type="button"
-                              whileTap={{ scale: 0.92 }}
-                              onClick={() => {
-                                if (!isEditingLyrics) {
-                                  const existing = track.lyrics
-                                    .map(
-                                      (l) =>
-                                        `[${formatTime(l.time).padStart(5, '0')}] ${l.text}`
-                                    )
-                                    .join('\n');
-                                  setLyricsDraft(existing);
-                                }
-                                setIsEditingLyrics((v) => !v);
-                              }}
-                              className="min-h-[34px] px-3 rounded-full bg-white/85 hover:bg-white text-xs font-semibold text-[#1D2238] inline-flex items-center gap-1.5 cursor-pointer"
-                            >
-                              <FileText className="w-3.5 h-3.5" />
-                              <span>
-                                {isEditingLyrics ? t.viewLyrics : t.pasteLyrics}
-                              </span>
-                            </motion.button>
-                          </>
-                        )}
-
-                        <motion.button
-                          type="button"
-                          whileTap={{ scale: 0.88 }}
-                          onClick={() => {
-                            setActiveUtility(null);
-                            setIsEditingLyrics(false);
-                          }}
-                          aria-label="Close utility panel"
-                          className="w-9 h-9 rounded-full bg-white/75 hover:bg-white flex items-center justify-center text-[#545C7A] cursor-pointer"
-                        >
-                          <X className="w-4 h-4" />
-                        </motion.button>
-                      </div>
                     </div>
 
-                    {/* Sleep Timer */}
-                    {activeUtility === 'sleep' && (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => lrcFileInputRef.current?.click()}
+                        className="text-xs font-semibold px-2.5 py-1.5 rounded-full inline-flex items-center gap-1 cursor-pointer"
+                        style={{
+                          backgroundColor: 'var(--surface)',
+                          color: 'var(--ink)',
+                        }}
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>{t.importLrc}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsEditingLyrics((e) => !e);
+                          setLyricsDraft(
+                            track.lyrics.map((l) => l.text).join('\n')
+                          );
+                        }}
+                        className="text-xs font-semibold px-2.5 py-1.5 rounded-full cursor-pointer"
+                        style={{
+                          backgroundColor: 'var(--accent-tint)',
+                          color: 'var(--accent)',
+                        }}
+                      >
+                        {isEditingLyrics ? t.viewLyrics : t.pasteLyrics}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Lyrics Scrollable Body */}
+                  <div className="flex-1 min-h-0 overflow-y-auto pt-3.5 no-scrollbar">
+                    {isEditingLyrics ? (
                       <div className="space-y-3">
-                        <div className="flex flex-wrap gap-2">
-                          {SLEEP_OPTIONS.map((opt) => {
-                            const selected = sleepMinutesLeft === opt.value;
-                            return (
-                              <motion.button
-                                key={opt.labelKey ?? opt.label}
-                                type="button"
-                                whileTap={{ scale: 0.9 }}
-                                transition={BOUNCY_SPRING}
-                                onClick={() => onSetSleepTimer(opt.value)}
-                                className={`min-h-[42px] px-4 rounded-full text-xs sm:text-sm font-semibold cursor-pointer transition-colors duration-150 ${
-                                  selected
-                                    ? 'text-white shadow-sm'
-                                    : 'bg-white/80 text-[#545C7A] hover:text-[#1D2238]'
-                                }`}
-                                style={
-                                  selected
-                                    ? { backgroundColor: 'var(--accent)' }
-                                    : undefined
-                                }
-                              >
-                                {opt.labelKey ? t[opt.labelKey] : opt.label}
-                              </motion.button>
-                            );
-                          })}
-                        </div>
-                        {sleepMinutesLeft !== null && (
-                          <p className="text-xs font-medium text-[#545C7A] tabular-nums">
-                            {sleepMinutesLeft} {t.sleepRemaining}
-                          </p>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Playback Speed */}
-                    {activeUtility === 'speed' && (
-                      <div className="flex flex-wrap gap-2">
-                        {SPEED_OPTIONS.map((rate) => {
-                          const selected = playbackRate === rate;
-                          return (
-                            <motion.button
-                              key={rate}
-                              type="button"
-                              whileTap={{ scale: 0.9 }}
-                              transition={BOUNCY_SPRING}
-                              onClick={() => onSetPlaybackRate(rate)}
-                              className={`min-h-[42px] px-4 rounded-full text-sm font-semibold tabular-nums cursor-pointer transition-colors duration-150 ${
-                                selected
-                                  ? 'text-white shadow-sm'
-                                  : 'bg-white/80 text-[#545C7A] hover:text-[#1D2238]'
-                              }`}
-                              style={
-                                selected
-                                  ? { backgroundColor: 'var(--accent)' }
-                                  : undefined
-                              }
-                            >
-                              {rate}x
-                            </motion.button>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    {/* Up Next Queue with Staggered Spring Entrance, Scroll Viewport Fade & Live 3-Bar Equalizer */}
-                    {activeUtility === 'queue' && (
-                      <div className="max-h-[40dvh] overflow-y-auto space-y-1.5 pe-1 no-scrollbar">
-                        {queue.map((item, idx) => {
-                          const current = item.id === track.id;
-                          return (
-                            <motion.button
-                              key={item.id}
-                              type="button"
-                              initial={{ opacity: 0, y: 12, scale: 0.96 }}
-                              whileInView={{ opacity: 1, y: 0, scale: 1 }}
-                              viewport={{ once: false, amount: 0.15 }}
-                              transition={{
-                                ...BOUNCY_SPRING,
-                                delay: Math.min(idx, 8) * 0.03,
-                              }}
-                              whileTap={{ scale: 0.97 }}
-                              onClick={() => onSelectTrack(item)}
-                              className={`w-full flex items-center gap-3 p-2 rounded-2xl text-start transition-colors cursor-pointer min-h-[52px] will-change-transform ${
-                                current ? 'bg-white shadow-xs' : 'hover:bg-white/65'
-                              }`}
-                            >
-                              <CoverArt
-                                src={item.coverUrl}
-                                alt={item.title}
-                                fallbackGradient={item.fallbackGradient}
-                                className="w-10 h-10 rounded-[12px] shrink-0"
-                              />
-                              <div className="min-w-0 flex-1">
-                                <span className="flex items-center gap-2 min-w-0">
-                                  <span
-                                    className="block text-sm font-semibold truncate"
-                                    style={{
-                                      color: current ? 'var(--accent)' : '#1D2238',
-                                    }}
-                                  >
-                                    {item.title}
-                                  </span>
-                                  {current && (
-                                    <LiveEqualizerBars isPlaying={isPlaying} />
-                                  )}
-                                </span>
-                                <span className="block text-xs text-[#545C7A] truncate">
-                                  {item.artist}
-                                </span>
-                              </div>
-                              <span className="text-xs text-[#7C84A3] tabular-nums shrink-0">
-                                {formatTime(item.duration)}
-                              </span>
-                            </motion.button>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    {/* Apple Music-Style Fluid Lyrics */}
-                    {activeUtility === 'lyrics' && (
-                      <div data-testid="fluid-lyrics-panel">
-                        {isEditingLyrics ? (
-                          <div className="space-y-3">
-                            <label
-                              htmlFor="lyrics-paste-box"
-                              className="block text-xs text-[#545C7A]"
-                            >
-                              {t.lyricsHelp}
-                            </label>
-                            <textarea
-                              id="lyrics-paste-box"
-                              rows={4}
-                              value={lyricsDraft}
-                              onChange={(e) => setLyricsDraft(e.target.value)}
-                              placeholder={'[00:00.00] First lyric line\n[00:12.50] Second lyric line'}
-                              className="w-full rounded-2xl bg-white/90 p-3 text-sm text-[#1D2238] placeholder:text-[#7C84A3] focus:outline-none focus:ring-2 focus:ring-[var(--accent)] resize-none"
-                            />
-                            <div className="flex items-center justify-end gap-2">
-                              <button
-                                type="button"
-                                onClick={() => setIsEditingLyrics(false)}
-                                className="min-h-[38px] px-4 rounded-full bg-white/80 text-xs font-semibold text-[#545C7A] cursor-pointer"
-                              >
-                                {t.cancel}
-                              </button>
-                              <motion.button
-                                type="button"
-                                whileTap={{ scale: 0.92 }}
-                                onClick={handleSaveLyricsDraft}
-                                className="min-h-[38px] px-4 rounded-full text-xs font-semibold text-white cursor-pointer accent-transition"
-                                style={{ backgroundColor: 'var(--accent)' }}
-                              >
-                                {t.saveLyrics}
-                              </motion.button>
-                            </div>
-                          </div>
-                        ) : track.lyrics.length === 0 ? (
-                          <div className="py-4 text-center space-y-3">
-                            <p className="text-sm text-[#545C7A]">
-                              {t.noLyricsYet}
-                            </p>
-                            <div className="flex items-center justify-center gap-2">
-                              <motion.button
-                                type="button"
-                                whileTap={{ scale: 0.94 }}
-                                onClick={() => lrcFileInputRef.current?.click()}
-                                className="min-h-[40px] px-4 rounded-full bg-white text-xs font-semibold text-[#1D2238] shadow-xs cursor-pointer"
-                              >
-                                {t.importLrc}
-                              </motion.button>
-                              <motion.button
-                                type="button"
-                                whileTap={{ scale: 0.94 }}
-                                onClick={() => setIsEditingLyrics(true)}
-                                className="min-h-[40px] px-4 rounded-full text-xs font-semibold text-white cursor-pointer accent-transition"
-                                style={{ backgroundColor: 'var(--accent)' }}
-                              >
-                                {t.pasteLyrics}
-                              </motion.button>
-                            </div>
-                          </div>
-                        ) : (
-                          <div
-                            ref={lyricsStageRef}
-                            data-testid="fluid-lyrics-stage"
-                            className="max-h-[36dvh] overflow-y-auto px-2 py-5 space-y-3 no-scrollbar"
+                        <p
+                          className="text-xs"
+                          style={{ color: 'var(--ink-secondary)' }}
+                        >
+                          {t.lyricsHelp}
+                        </p>
+                        <textarea
+                          value={lyricsDraft}
+                          onChange={(e) => setLyricsDraft(e.target.value)}
+                          rows={6}
+                          placeholder="[00:12.00] First line..."
+                          className="w-full rounded-2xl p-3 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
+                          style={{
+                            backgroundColor: 'var(--surface)',
+                            color: 'var(--ink)',
+                            border: '1px solid var(--border-subtle)',
+                          }}
+                        />
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setIsEditingLyrics(false)}
+                            className="px-4 py-2 rounded-full text-xs font-semibold cursor-pointer"
+                            style={{
+                              backgroundColor: 'var(--surface)',
+                              color: 'var(--ink-secondary)',
+                            }}
                           >
-                            {track.lyrics.map((line, idx) => {
-                              const active = idx === activeLyricIdx;
-                              const distance = Math.abs(idx - activeLyricIdx);
-                              return (
-                                <motion.button
-                                  key={`${line.time}-${idx}`}
-                                  ref={active ? activeLyricRef : null}
-                                  type="button"
-                                  onClick={() => onSeek(line.time)}
-                                  animate={{
-                                    scale: active ? 1.04 : 0.96,
-                                    opacity: active
-                                      ? 1
-                                      : Math.max(0.32, 0.58 - distance * 0.08),
-                                  }}
-                                  transition={BOUNCY_SPRING}
-                                  data-active-lyric={active ? 'true' : 'false'}
-                                  className={`block w-full text-start font-serif origin-left cursor-pointer py-1 transition-[filter,color] duration-500 ${
-                                    active
-                                      ? 'text-lg sm:text-xl font-semibold blur-0'
-                                      : 'text-sm sm:text-base text-[#545C7A] blur-[1.4px] hover:blur-0 hover:opacity-90'
-                                  }`}
-                                  style={
-                                    active
-                                      ? { color: 'var(--accent)' }
-                                      : undefined
-                                  }
-                                >
-                                  {line.text}
-                                </motion.button>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {/* 5-Band Equalizer */}
-                    {activeUtility === 'eq' && (
-                      <div className="space-y-3.5">
-                        <div className="flex flex-wrap gap-1.5">
-                          {Object.entries(EQ_PRESETS).map(([name, preset]) => (
-                            <motion.button
-                              key={name}
-                              type="button"
-                              whileTap={{ scale: 0.92 }}
-                              onClick={() => onChangeEq(preset)}
-                              className="min-h-[34px] px-3 rounded-full bg-white/85 hover:bg-white text-xs font-medium text-[#1D2238] cursor-pointer"
-                            >
-                              {name}
-                            </motion.button>
-                          ))}
-                        </div>
-                        <div className="grid grid-cols-5 gap-2.5">
-                          {(
-                            [
-                              ['sub', '60Hz'],
-                              ['bass', '230Hz'],
-                              ['mid', '910Hz'],
-                              ['presence', '3.6k'],
-                              ['air', '14k'],
-                            ] as [keyof EqBands, string][]
-                          ).map(([band, label]) => (
-                            <div
-                              key={band}
-                              className="flex flex-col items-center gap-1"
-                            >
-                              <span className="text-[11px] font-semibold text-[#545C7A] tabular-nums">
-                                {eqBands[band] > 0
-                                  ? `+${eqBands[band]}`
-                                  : eqBands[band]}
-                              </span>
-                              <input
-                                type="range"
-                                min={-12}
-                                max={12}
-                                step={1}
-                                value={eqBands[band]}
-                                aria-label={`Equalizer ${label}`}
-                                onChange={(e) =>
-                                  onChangeEq({
-                                    ...eqBands,
-                                    [band]: Number(e.target.value),
-                                  })
-                                }
-                                className="tactile-slider w-full"
-                              />
-                              <span className="text-[10px] text-[#7C84A3] font-medium">
-                                {label}
-                              </span>
-                            </div>
-                          ))}
+                            {t.cancel}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleSaveLyricsDraft}
+                            className="px-4 py-2 rounded-full text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
+                            style={{ backgroundColor: 'var(--accent)' }}
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            <span>{t.saveLyrics}</span>
+                          </button>
                         </div>
                       </div>
-                    )}
-
-                    {/* Audio Output */}
-                    {activeUtility === 'output' && (
-                      <div className="space-y-1.5">
-                        {AUDIO_OUTPUTS.map((dev) => {
-                          const DevIcon = getOutputIcon(dev.type);
-                          const selected = outputId === dev.id;
+                    ) : track.lyrics.length === 0 ? (
+                      <div className="py-6 text-center space-y-3">
+                        <p
+                          className="text-sm"
+                          style={{ color: 'var(--ink-secondary)' }}
+                        >
+                          {t.noLyricsYet}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setIsEditingLyrics(true)}
+                          className="px-4 py-2 rounded-full text-xs font-semibold text-white cursor-pointer"
+                          style={{ backgroundColor: 'var(--accent)' }}
+                        >
+                          {t.pasteLyrics}
+                        </button>
+                      </div>
+                    ) : (
+                      <div
+                        ref={lyricsStageRef}
+                        className="space-y-2.5 max-h-[42dvh] overflow-y-auto no-scrollbar py-2"
+                      >
+                        {track.lyrics.map((line, i) => {
+                          const active = i === activeLyricIdx;
                           return (
-                            <motion.button
-                              key={dev.id}
+                            <button
+                              key={`${line.time}-${i}`}
+                              ref={active ? activeLyricRef : null}
                               type="button"
-                              whileTap={{ scale: 0.97 }}
-                              onClick={() => onSelectOutput(dev.id)}
-                              className={`w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl text-start transition-colors cursor-pointer min-h-[50px] ${
-                                selected
-                                  ? 'bg-white shadow-xs'
-                                  : 'hover:bg-white/65'
-                              }`}
+                              onClick={() => onSeek(line.time)}
+                              className="block w-full text-start px-3 py-1.5 rounded-xl transition-all cursor-pointer text-wrap-full"
+                              style={{
+                                color: active
+                                  ? 'var(--accent)'
+                                  : 'var(--ink-secondary)',
+                                backgroundColor: active
+                                  ? 'var(--accent-tint)'
+                                  : 'transparent',
+                                fontWeight: active ? 700 : 500,
+                                fontSize: active ? '16px' : '14px',
+                              }}
                             >
-                              <div className="flex items-center gap-3 min-w-0">
-                                <DevIcon
-                                  className="w-5 h-5 shrink-0"
-                                  style={{
-                                    color: selected
-                                      ? 'var(--accent)'
-                                      : '#545C7A',
-                                  }}
-                                />
-                                <div className="min-w-0">
-                                  <span className="block text-sm font-semibold text-[#1D2238] truncate">
-                                    {dev.name}
-                                  </span>
-                                  <span className="block text-xs text-[#545C7A] truncate">
-                                    {dev.detail}
-                                  </span>
-                                </div>
-                              </div>
-                              {selected && (
-                                <Check
-                                  className="w-4 h-4 shrink-0"
-                                  style={{ color: 'var(--accent)' }}
-                                />
-                              )}
-                            </motion.button>
+                              {line.text}
+                            </button>
                           );
                         })}
                       </div>
                     )}
-                  </motion.div>
-                </>
-              )}
-            </AnimatePresence>
-          </div>
+                  </div>
+                </motion.div>
+              </>
+            )}
+          </AnimatePresence>
         </motion.div>
       )}
     </AnimatePresence>

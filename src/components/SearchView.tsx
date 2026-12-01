@@ -8,6 +8,7 @@ import { Translations } from '../utils/i18n';
 import { CoverArt } from './CoverArt';
 import { LiveEqualizerBars } from './LiveEqualizerBars';
 import { FavoriteHeartButton } from './FavoriteHeartButton';
+import { BubbleBackButton } from './BubbleBackButton';
 
 interface SearchViewProps {
   tracks: Track[];
@@ -15,6 +16,7 @@ interface SearchViewProps {
   currentTrack: Track | null;
   isPlaying: boolean;
   t: Translations;
+  onBack: () => void;
   onPlayTrack: (track: Track) => void;
   onPlayAlbum: (album: Album) => void;
   onToggleFavorite: (trackId: string) => void;
@@ -27,6 +29,7 @@ export function SearchView({
   currentTrack,
   isPlaying,
   t,
+  onBack,
   onPlayTrack,
   onPlayAlbum,
   onToggleFavorite,
@@ -49,13 +52,26 @@ export function SearchView({
 
   return (
     <div className="space-y-6 pb-8">
-      <header className="pt-2">
-        <p className="text-xs font-medium tracking-wide text-[#7C84A3]">
-          {t.searchEyebrow}
-        </p>
-        <h1 className="font-serif text-[32px] sm:text-[40px] leading-[1.12] font-semibold tracking-[-0.02em] text-[#1D2238] mt-1">
-          {t.searchTitle}
-        </h1>
+      <header className="pt-2 flex items-center gap-3.5">
+        <BubbleBackButton
+          onClick={onBack}
+          ariaLabel={t.backBtn}
+          testId="search-back-btn"
+        />
+        <div>
+          <p
+            className="text-xs font-medium tracking-wide"
+            style={{ color: 'var(--ink-muted)' }}
+          >
+            {t.searchEyebrow}
+          </p>
+          <h1
+            className="font-serif text-[30px] sm:text-[38px] leading-[1.12] font-semibold tracking-[-0.02em] mt-0.5"
+            style={{ color: 'var(--ink)' }}
+          >
+            {t.searchTitle}
+          </h1>
+        </div>
       </header>
 
       {/* Pill Search Bar */}
@@ -64,7 +80,8 @@ export function SearchView({
           {t.searchTitle}
         </label>
         <Search
-          className="w-5 h-5 text-[#7C84A3] absolute start-4 top-1/2 -translate-y-1/2 pointer-events-none"
+          className="w-5 h-5 absolute start-4 top-1/2 -translate-y-1/2 pointer-events-none"
+          style={{ color: 'var(--ink-muted)' }}
           aria-hidden="true"
         />
         <input
@@ -74,14 +91,20 @@ export function SearchView({
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={t.searchPlaceholder}
-          className="w-full min-h-[52px] ps-12 pe-12 rounded-full bg-[var(--surface)] accent-transition text-[#1D2238] placeholder:text-[#7C84A3] text-sm sm:text-base font-medium shadow-[inset_0_1px_2px_rgba(29,34,56,0.06)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:bg-white transition-colors"
+          className="w-full min-h-[52px] ps-12 pe-12 rounded-full accent-transition text-sm sm:text-base font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent)] transition-colors"
+          style={{
+            backgroundColor: 'var(--surface)',
+            color: 'var(--ink)',
+            border: '1px solid var(--border-subtle)',
+          }}
         />
         {query && (
           <button
             type="button"
             onClick={() => setQuery('')}
             aria-label="Clear search query"
-            className="w-10 h-10 rounded-full hover:bg-[#1D2238]/6 text-[#545C7A] flex items-center justify-center absolute end-1.5 top-1/2 -translate-y-1/2 cursor-pointer"
+            className="w-10 h-10 rounded-full flex items-center justify-center absolute end-1.5 top-1/2 -translate-y-1/2 cursor-pointer"
+            style={{ color: 'var(--ink-secondary)' }}
           >
             <X className="w-4 h-4" />
           </button>
@@ -104,11 +127,14 @@ export function SearchView({
                 whileTap={{ scale: 0.92 }}
                 aria-pressed={active}
                 onClick={() => setFilter(chip.id)}
-                className={`relative min-h-[40px] px-4 py-2 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                  active
-                    ? 'text-white'
-                    : 'bg-[var(--surface)] accent-transition text-[#545C7A] hover:text-[#1D2238]'
-                }`}
+                className="relative min-h-[40px] px-4 py-2 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                style={{
+                  backgroundColor: active ? 'transparent' : 'var(--surface)',
+                  color: active ? '#FFFFFF' : 'var(--ink-secondary)',
+                  border: active
+                    ? '1px solid transparent'
+                    : '1px solid var(--border-subtle)',
+                }}
               >
                 {active && (
                   <motion.span
@@ -129,23 +155,27 @@ export function SearchView({
           role="switch"
           aria-checked={onlyFavorites}
           onClick={() => setOnlyFavorites((v) => !v)}
-          className="inline-flex items-center gap-3 min-h-[44px] px-3 py-1.5 rounded-full hover:bg-[var(--surface)] accent-transition transition-colors cursor-pointer"
+          className="inline-flex items-center gap-3 min-h-[44px] px-3 py-1.5 rounded-full accent-transition transition-colors cursor-pointer"
         >
-          <span className="text-xs sm:text-sm font-medium text-[#1D2238] whitespace-nowrap">
+          <span
+            className="text-xs sm:text-sm font-medium whitespace-nowrap"
+            style={{ color: 'var(--ink)' }}
+          >
             {t.onlyFavorites}
           </span>
           <span
+            dir="ltr"
             className="w-11 h-6 rounded-full p-0.5 transition-colors flex items-center accent-transition"
             style={{
               backgroundColor: onlyFavorites
                 ? 'var(--accent)'
-                : 'rgba(124, 132, 163, 0.3)',
+                : 'var(--border-subtle)',
             }}
           >
             <motion.span
               animate={{ x: onlyFavorites ? 20 : 0 }}
               transition={BOUNCY_SPRING}
-              className="w-5 h-5 rounded-full bg-white shadow-sm block rtl:scale-x-[-1]"
+              className="w-5 h-5 rounded-full bg-white shadow-sm block"
             />
           </span>
         </button>
@@ -155,13 +185,20 @@ export function SearchView({
       {tracks.length === 0 ? (
         <div className="vinyl-card p-10 text-center space-y-3">
           <Music2
-            className="w-10 h-10 mx-auto text-[#7C84A3]"
+            className="w-10 h-10 mx-auto"
+            style={{ color: 'var(--ink-muted)' }}
             strokeWidth={1.5}
           />
-          <h2 className="font-serif text-xl font-semibold text-[#1D2238]">
+          <h2
+            className="font-serif text-xl font-semibold"
+            style={{ color: 'var(--ink)' }}
+          >
             {t.collectionEmpty}
           </h2>
-          <p className="text-sm text-[#545C7A] max-w-sm mx-auto">
+          <p
+            className="text-sm max-w-sm mx-auto"
+            style={{ color: 'var(--ink-secondary)' }}
+          >
             {t.collectionEmptyDesc}
           </p>
           {onTriggerUploadFiles && (
@@ -181,13 +218,19 @@ export function SearchView({
       ) : totalCount === 0 ? (
         <div className="vinyl-card p-10 text-center space-y-3">
           <Music2
-            className="w-10 h-10 mx-auto text-[#7C84A3]"
+            className="w-10 h-10 mx-auto"
+            style={{ color: 'var(--ink-muted)' }}
             strokeWidth={1.5}
           />
-          <h2 className="font-serif text-xl font-semibold text-[#1D2238]">
+          <h2
+            className="font-serif text-xl font-semibold"
+            style={{ color: 'var(--ink)' }}
+          >
             {t.noMatches}
           </h2>
-          <p className="text-sm text-[#545C7A]">{t.noMatchesDesc}</p>
+          <p className="text-sm" style={{ color: 'var(--ink-secondary)' }}>
+            {t.noMatchesDesc}
+          </p>
           <motion.button
             type="button"
             whileTap={{ scale: 0.92 }}
@@ -196,7 +239,12 @@ export function SearchView({
               setFilter('all');
               setOnlyFavorites(false);
             }}
-            className="min-h-[44px] px-5 py-2 rounded-full bg-white text-sm font-semibold text-[#1D2238] shadow-xs cursor-pointer"
+            className="min-h-[44px] px-5 py-2 rounded-full text-sm font-semibold shadow-xs cursor-pointer"
+            style={{
+              backgroundColor: 'var(--surface-elevated)',
+              color: 'var(--ink)',
+              border: '1px solid var(--border-subtle)',
+            }}
           >
             {t.resetFilters}
           </motion.button>
@@ -211,29 +259,36 @@ export function SearchView({
               <div className="flex items-baseline justify-between">
                 <h2
                   id="search-tracks-heading"
-                  className="font-serif text-xl font-semibold text-[#1D2238]"
+                  className="font-serif text-xl font-semibold"
+                  style={{ color: 'var(--ink)' }}
                 >
                   {t.tracks}
                 </h2>
-                <span className="text-xs text-[#7C84A3] tabular-nums">
+                <span
+                  className="text-xs tabular-nums"
+                  style={{ color: 'var(--ink-muted)' }}
+                >
                   {results.tracks.length} {t.found}
                 </span>
               </div>
 
-              <div className="vinyl-card divide-y divide-[#1D2238]/6 overflow-hidden">
+              <div
+                className="vinyl-card divide-y overflow-hidden"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
                 {results.tracks.map((track, idx) => {
                   const active = currentTrack?.id === track.id;
                   return (
                     <motion.div
                       key={track.id}
-                      initial={{ opacity: 0, y: 12, scale: 0.96 }}
-                      whileInView={{ opacity: 1, y: 0, scale: 1 }}
-                      viewport={{ once: false, amount: 0.15 }}
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
                       transition={{
                         ...BOUNCY_SPRING,
                         delay: Math.min(idx, 8) * 0.03,
                       }}
-                      className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-white/50 transition-colors will-change-transform"
+                      className="flex items-center justify-between gap-3 px-4 py-3 transition-colors"
+                      style={{ borderTopColor: 'var(--border-subtle)' }}
                     >
                       <button
                         type="button"
@@ -248,7 +303,7 @@ export function SearchView({
                             className="w-full h-full"
                           />
                           {active && (
-                            <span className="absolute inset-0 flex items-center justify-center bg-[#1D2238]/40 text-white">
+                            <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-white">
                               {isPlaying ? (
                                 <Pause className="w-4 h-4 fill-current" />
                               ) : (
@@ -259,25 +314,33 @@ export function SearchView({
                         </div>
 
                         <div className="min-w-0 flex-1">
-                          <span className="flex items-center gap-2 min-w-0">
+                          <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
                             <span
-                              className="block font-semibold text-sm truncate"
+                              className="block font-semibold text-sm leading-snug text-wrap-full"
                               style={{
-                                color: active ? 'var(--accent)' : '#1D2238',
+                                color: active ? 'var(--accent)' : 'var(--ink)',
                               }}
                             >
                               {track.title}
                             </span>
-                            {active && <LiveEqualizerBars isPlaying={isPlaying} />}
+                            {active && (
+                              <LiveEqualizerBars isPlaying={isPlaying} />
+                            )}
                           </span>
-                          <span className="block text-xs text-[#545C7A] truncate mt-0.5">
+                          <span
+                            className="block text-xs leading-snug text-wrap-full mt-0.5"
+                            style={{ color: 'var(--ink-secondary)' }}
+                          >
                             {track.artist} · {track.albumTitle}
                           </span>
                         </div>
                       </button>
 
                       <div className="flex items-center gap-2 shrink-0">
-                        <span className="text-xs text-[#7C84A3] tabular-nums hidden sm:inline">
+                        <span
+                          className="text-xs tabular-nums hidden sm:inline"
+                          style={{ color: 'var(--ink-muted)' }}
+                        >
                           {formatTime(track.duration)}
                         </span>
                         <FavoriteHeartButton
@@ -288,7 +351,7 @@ export function SearchView({
                               : `Add ${track.title} to favorites`
                           }
                           onToggle={() => onToggleFavorite(track.id)}
-                          className="w-10 h-10 hover:bg-white/70"
+                          className="w-10 h-10"
                         />
                       </div>
                     </motion.div>
@@ -306,11 +369,15 @@ export function SearchView({
               <div className="flex items-baseline justify-between">
                 <h2
                   id="search-albums-heading"
-                  className="font-serif text-xl font-semibold text-[#1D2238]"
+                  className="font-serif text-xl font-semibold"
+                  style={{ color: 'var(--ink)' }}
                 >
                   {t.albums}
                 </h2>
-                <span className="text-xs text-[#7C84A3] tabular-nums">
+                <span
+                  className="text-xs tabular-nums"
+                  style={{ color: 'var(--ink-muted)' }}
+                >
                   {results.albums.length} {t.found}
                 </span>
               </div>
@@ -334,10 +401,16 @@ export function SearchView({
                       fallbackGradient={album.fallbackGradient}
                       className="aspect-square w-full rounded-[16px] mb-2.5"
                     />
-                    <span className="block font-semibold text-sm text-[#1D2238] truncate">
+                    <span
+                      className="block font-semibold text-sm leading-snug text-wrap-full"
+                      style={{ color: 'var(--ink)' }}
+                    >
                       {album.title}
                     </span>
-                    <span className="block text-xs text-[#545C7A] truncate mt-0.5">
+                    <span
+                      className="block text-xs leading-snug text-wrap-full mt-0.5"
+                      style={{ color: 'var(--ink-secondary)' }}
+                    >
                       {album.artist} ·{' '}
                       <span className="tabular-nums">{album.year}</span>
                     </span>
@@ -354,7 +427,8 @@ export function SearchView({
             >
               <h2
                 id="search-artists-heading"
-                className="font-serif text-xl font-semibold text-[#1D2238]"
+                className="font-serif text-xl font-semibold"
+                style={{ color: 'var(--ink)' }}
               >
                 {t.artists}
               </h2>
@@ -375,11 +449,17 @@ export function SearchView({
                       alt={artist.name}
                       className="w-12 h-12 rounded-full shrink-0"
                     />
-                    <div className="min-w-0">
-                      <span className="block font-semibold text-sm text-[#1D2238] truncate">
+                    <div className="min-w-0 flex-1">
+                      <span
+                        className="block font-semibold text-sm leading-snug text-wrap-full"
+                        style={{ color: 'var(--ink)' }}
+                      >
                         {artist.name}
                       </span>
-                      <span className="block text-xs text-[#545C7A] truncate tabular-nums">
+                      <span
+                        className="block text-xs leading-snug text-wrap-full tabular-nums mt-0.5"
+                        style={{ color: 'var(--ink-secondary)' }}
+                      >
                         {artist.trackCount} · {artist.albumTitle}
                       </span>
                     </div>

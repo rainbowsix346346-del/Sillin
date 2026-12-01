@@ -3,6 +3,7 @@ import { Play, Pause, SkipBack, SkipForward, Square } from 'lucide-react';
 import { AccentPalette, Track } from '../types/music';
 import { BOUNCY_SPRING } from '../data/catalog';
 import { CoverArt } from './CoverArt';
+import { MarqueeText } from './MarqueeText';
 
 interface MiniPlayerProps {
   track: Track | null;
@@ -77,17 +78,17 @@ export function MiniPlayer({
           />
         </motion.div>
 
-        <div className="min-w-0 flex-1">
-          <motion.span
+        <div className="min-w-0 flex-1 overflow-hidden">
+          <motion.div
             layoutId="player-title"
             transition={BOUNCY_SPRING}
-            className="block text-[13.5px] font-semibold text-[#1D2238] truncate leading-tight"
+            className="text-[13.5px] font-semibold text-[#1D2238] leading-tight"
           >
-            {track.title}
-          </motion.span>
-          <span className="block text-[11.5px] text-[#545C7A] truncate mt-0.5 leading-tight">
-            {track.artist}
-          </span>
+            <MarqueeText text={track.title} />
+          </motion.div>
+          <div className="text-[11.5px] text-[#545C7A] mt-0.5 leading-tight">
+            <MarqueeText text={track.artist} />
+          </div>
         </div>
       </button>
 

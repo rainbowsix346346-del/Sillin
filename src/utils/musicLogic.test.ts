@@ -4,15 +4,22 @@ import { Album, Track } from '../types/music';
 import {
   buildQuickMixes,
   computeCarouselOffset,
+  detectEqPreset,
   formatTime,
   getActiveLyricIndex,
   getLibraryCounts,
+  getNextNowPlayingMode,
   getNextTrackIndex,
   getPrevTrackIndex,
   parseLocalFileName,
+  reorderQueueIds,
   searchCatalog,
 } from './musicLogic';
-import { computeRefinedAccentFromRgb, rgbToHsl } from './colorExtract';
+import {
+  computeRefinedAccentFromRgb,
+  matchNearestStudioPalette,
+  rgbToHsl,
+} from './colorExtract';
 import {
   angleDeltaToTimeDelta,
   normalizeAngleDelta,
@@ -20,12 +27,25 @@ import {
 } from './lrcParser';
 import { parseAudioMetadataBuffer } from './id3Parser';
 import { filterTracksByLibraryRules, formatCacheSize } from './localScanner';
-import { detectDefaultLanguage } from '../data/catalog';
+import {
+  detectDefaultLanguage,
+  SEEKBAR_STYLE_IDS,
+  STUDIO_32_PALETTES,
+  STUDIO_EQ_PRESETS,
+} from '../data/catalog';
 import {
   buildMediaMetadataPayload,
   buildMediaPositionState,
   registerMediaSessionHandlers,
 } from './mediaSession';
+import {
+  buildDriveAudioQuery,
+  DRIVE_SCOPES,
+  formatDriveFileSize,
+  getDriveAudioFormatBadge,
+  isSupportedDriveAudioFile,
+  mapDriveFileToTrack,
+} from './googleDriveHelpers';
 
 const SAMPLE_ALBUMS: Album[] = [
   {
@@ -377,4 +397,182 @@ test('registerMediaSessionHandlers registers all 8 Android media actions includi
     assert.equal(registered.get(action), null);
   }
 });
+
+test('computeRefinedAccentFromRgb produces dark studio charcoal & airy light pastel surfaces with 3 extracted dots', () => {
+  const darkPalette = computeRefinedAccentFromRgb(190, 96, 66, undefined, 0, 'vibrant', true);
+  const lightPalette = computeRefinedAccentFromRgb(190, 96, 66, undefined, 0, 'vibrant', false);
+
+  assert.equal(darkPalette.isDark, true);
+  assert.equal(lightPalette.isDark, false);
+  assert.equal(darkPalette.extractedDots.length, 3);
+  assert.equal(lightPalette.extractedDots.length, 3);
+  assert.notEqual(darkPalette.canvasBg, lightPalette.canvasBg);
+  assert.equal(darkPalette.inkPrimary, '#F1F4FA');
+  assert.equal(lightPalette.inkPrimary, '#1D2238');
+});
+
+test('getTimeGreetingKey maps hours to morning, afternoon, evening, and night', async () => {
+  const { getTimeGreetingKey, getTrackQualityLabel, resolvePerformanceProfile } = await import('./musicLogic');
+  assert.equal(getTimeGreetingKey(8), 'morning');
+  assert.equal(getTimeGreetingKey(14), 'afternoon');
+  assert.equal(getTimeGreetingKey(19), 'evening');
+  assert.equal(getTimeGreetingKey(23), 'night');
+
+  assert.equal(
+    getTrackQualityLabel({
+      ...SAMPLE_TRACKS[0],
+      fileName: 'album_track.flac',
+      duration: 210,
+      fileSizeBytes: 25_000_000,
+    }),
+    'FLAC · Lossless'
+  );
+  assert.equal(
+    getTrackQualityLabel({
+      ...SAMPLE_TRACKS[0],
+      fileName: 'track.mp3',
+      duration: 200,
+      fileSizeBytes: 8_000_000,
+    }),
+    'MP3 · 320 kbps'
+  );
+
+  const liteAuto = resolvePerformanceProfile('auto', 3);
+  assert.equal(liteAuto.tier, 'lite');
+  assert.equal(liteAuto.targetFps, 30);
+
+  const maxAuto = resolvePerformanceProfile('auto', 8);
+  assert.equal(maxAuto.tier, 'max');
+  assert.equal(maxAuto.targetFps, 60);
+
+  assert.equal(resolvePerformanceProfile('lite', 16).targetFps, 30);
+  assert.equal(resolvePerformanceProfile('max', 2).targetFps, 60);
+});
+
+test('filterTracksByLibraryRules supports 5s and 15s short clip thresholds', () => {
+  const res5 = filterTracksByLibraryRules(SAMPLE_TRACKS, 5, []);
+  assert.equal(res5.visibleTracks.length, 2);
+
+  const res15 = filterTracksByLibraryRules(SAMPLE_TRACKS, 15, []);
+  assert.equal(res15.visibleTracks.length, 2);
+
+  const shortTrack: Track = { ...SAMPLE_TRACKS[1], id: 't-short', duration: 9, folderPath: 'Music' };
+  const res15Short = filterTracksByLibraryRules([SAMPLE_TRACKS[0], shortTrack], 15, []);
+  assert.equal(res15Short.visibleTracks.length, 1);
+  assert.equal(res15Short.hiddenCount, 1);
+});
+
+test('detectEqPreset matches all 6 studio EQ presets and falls back to custom on manual edits', () => {
+  const presetKeys = Object.keys(STUDIO_EQ_PRESETS) as (keyof typeof STUDIO_EQ_PRESETS)[];
+  assert.equal(presetKeys.length, 6);
+  for (const key of presetKeys) {
+    assert.equal(detectEqPreset(STUDIO_EQ_PRESETS[key], STUDIO_EQ_PRESETS), key);
+  }
+  assert.equal(
+    detectEqPreset({ sub: 6, bass: 1.5, mid: -2, presence: 4, air: 5.5 }, STUDIO_EQ_PRESETS),
+    'custom'
+  );
+});
+
+test('STUDIO_32_PALETTES exposes 32 curated palettes and matchNearestStudioPalette maps colors perceptually', () => {
+  assert.equal(STUDIO_32_PALETTES.length, 32);
+  const ids = new Set(STUDIO_32_PALETTES.map((p) => p.id));
+  assert.equal(ids.size, 32);
+
+  const warmMatch = matchNearestStudioPalette(198, 108, 72);
+  assert.ok(warmMatch.hex.startsWith('#'));
+
+  const forestMatch = matchNearestStudioPalette(70, 128, 94);
+  assert.ok(forestMatch.id !== warmMatch.id);
+
+  const indigoMatch = matchNearestStudioPalette(76, 90, 165);
+  assert.ok(indigoMatch.id !== forestMatch.id);
+});
+
+test('getNextNowPlayingMode cycles smoothly across all 3 stages and SEEKBAR_STYLE_IDS has 8 distinct styles', () => {
+  assert.equal(getNextNowPlayingMode('glass-cover'), 'turntable');
+  assert.equal(getNextNowPlayingMode('turntable'), 'animated-glass');
+  assert.equal(getNextNowPlayingMode('animated-glass'), 'glass-cover');
+
+  assert.equal(SEEKBAR_STYLE_IDS.length, 8);
+  assert.equal(new Set(SEEKBAR_STYLE_IDS).size, 8);
+});
+
+test('Google Drive helpers include all 13 provisioned Drive scopes and filter MP3/WAV/FLAC/M4A cleanly', () => {
+  assert.equal(DRIVE_SCOPES.length, 13);
+  assert.ok(DRIVE_SCOPES.includes('https://www.googleapis.com/auth/drive.readonly'));
+  assert.ok(DRIVE_SCOPES.includes('https://www.googleapis.com/auth/drive.file'));
+
+  assert.equal(isSupportedDriveAudioFile('Miles Davis - Blue in Green.mp3', 'audio/mpeg'), true);
+  assert.equal(isSupportedDriveAudioFile('Master Tape.FLAC', 'audio/flac'), true);
+  assert.equal(isSupportedDriveAudioFile('Studio Stem.wav', 'audio/wav'), true);
+  assert.equal(isSupportedDriveAudioFile('Voice Memo.m4a', 'audio/mp4'), true);
+  assert.equal(isSupportedDriveAudioFile('TrackWithoutExt', 'audio/x-flac'), true);
+  assert.equal(isSupportedDriveAudioFile('Album Booklet.pdf', 'application/pdf'), false);
+  assert.equal(isSupportedDriveAudioFile('Concert Video.mp4', 'video/mp4'), false);
+});
+
+test('buildDriveAudioQuery builds safe non-trashed audio query and escapes quotes', () => {
+  const baseQuery = buildDriveAudioQuery();
+  assert.ok(baseQuery.includes('trashed = false'));
+  assert.ok(baseQuery.includes("name contains '.mp3'"));
+  assert.ok(baseQuery.includes("name contains '.flac'"));
+  assert.ok(baseQuery.includes("name contains '.wav'"));
+  assert.ok(baseQuery.includes("name contains '.m4a'"));
+
+  const escapedQuery = buildDriveAudioQuery("Bill's Jazz\\Live");
+  assert.ok(escapedQuery.includes("name contains 'Bill\\'s Jazz\\\\Live'"));
+});
+
+test('mapDriveFileToTrack maps Drive file into Sillon Track and builds valid lock-screen MediaSession metadata', () => {
+  assert.equal(formatDriveFileSize(undefined), '—');
+  assert.equal(formatDriveFileSize('512000'), '500 KB');
+  assert.equal(formatDriveFileSize('4718592'), '4.5 MB');
+  assert.equal(getDriveAudioFormatBadge('song.flac', 'audio/flac'), 'FLAC');
+  assert.equal(getDriveAudioFormatBadge('song.m4a', 'audio/mp4'), 'M4A');
+
+  const track = mapDriveFileToTrack(
+    {
+      id: 'drive-file-99',
+      name: 'Nils Frahm - Says.flac',
+      mimeType: 'audio/flac',
+      size: '31457280',
+      modifiedTime: '2026-04-12T10:00:00.000Z',
+    },
+    3,
+    'blob:drive-stream-99'
+  );
+
+  assert.equal(track.id, 'gdrive-drive-file-99');
+  assert.equal(track.isGoogleDrive, true);
+  assert.equal(track.driveFileId, 'drive-file-99');
+  assert.equal(track.title, 'Says');
+  assert.equal(track.artist, 'Nils Frahm');
+  assert.equal(track.albumTitle, 'Google Drive');
+  assert.equal(track.genre, 'FLAC');
+  assert.equal(track.audioUrl, 'blob:drive-stream-99');
+
+  const mediaMeta = buildMediaMetadataPayload({ ...track, albumTitle: '' });
+  assert.ok(mediaMeta);
+  assert.equal(mediaMeta.title, 'Says');
+  assert.equal(mediaMeta.artist, 'Nils Frahm');
+  assert.equal(mediaMeta.album, 'Google Drive');
+});
+
+test('reorderQueueIds immutably reorders track queue and ignores out-of-bounds moves', () => {
+  const original = ['a', 'b', 'c', 'd'];
+
+  assert.deepEqual(reorderQueueIds(original, 0, 1), ['b', 'a', 'c', 'd']);
+  assert.deepEqual(reorderQueueIds(original, 3, 1), ['a', 'd', 'b', 'c']);
+  assert.deepEqual(reorderQueueIds(original, 2, 2), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(reorderQueueIds(original, -1, 2), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(reorderQueueIds(original, 1, 99), ['a', 'b', 'c', 'd']);
+  // Original array must remain untouched
+  assert.deepEqual(original, ['a', 'b', 'c', 'd']);
+});
+
+
+
+
+
 

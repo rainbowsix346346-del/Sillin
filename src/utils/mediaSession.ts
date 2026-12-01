@@ -90,7 +90,7 @@ export function buildMediaMetadataPayload(
   return {
     title: track.title,
     artist: track.artist,
-    album: track.albumTitle,
+    album: track.albumTitle || (track.isGoogleDrive ? 'Google Drive' : 'Sillon'),
     artwork,
   };
 }
@@ -282,6 +282,20 @@ export function syncMediaSessionPositionState(
     session.setPositionState(state);
   } catch {
     // Ignore browsers where setPositionState throws on transient durations
+  }
+}
+
+export function syncMediaSessionForTrack(
+  track: Track | null,
+  isPlaying: boolean,
+  duration: number,
+  position: number,
+  playbackRate: number
+): void {
+  syncMediaSessionMetadata(track);
+  syncMediaSessionPlaybackState(isPlaying, Boolean(track));
+  if (track && duration > 0) {
+    syncMediaSessionPositionState(duration, position, playbackRate);
   }
 }
 
