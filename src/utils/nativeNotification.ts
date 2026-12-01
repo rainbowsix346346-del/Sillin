@@ -62,15 +62,19 @@ export type NativeMediaAction = 'play' | 'pause' | 'next' | 'prev';
 export function addNativeMediaActionListener(
   handler: (action: NativeMediaAction) => void
 ): () => void {
-  const cap = (typeof window !== 'undefined'
-    ? (window as unknown as { Capacitor?: SillonCapacitorGlobal & {
-        addListener?: (
-          plugin: string,
-          event: string,
-          cb: (data: { action: string }) => void
-        ) => Promise<{ remove: () => void }>;
-      } })
-    : undefined);
+  const cap = typeof window !== 'undefined'
+    ? (
+        window as unknown as {
+          Capacitor?: {
+            addListener?: (
+              plugin: string,
+              event: string,
+              cb: (data: { action: string }) => void
+            ) => Promise<{ remove: () => void }>;
+          };
+        }
+      ).Capacitor
+    : undefined;
   if (!cap?.addListener) return () => {};
   const handle = cap.addListener('SillonMediaNotification', 'action', (data) => {
     if (data && typeof data.action === 'string') {
