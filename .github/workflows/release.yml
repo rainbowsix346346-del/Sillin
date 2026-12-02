@@ -45,8 +45,8 @@ jobs:
         with:
           node-version: '24'
 
-      - name: Install web dependencies
-        run: npm install --legacy-peer-deps
+      - name: Install web dependencies (locked versions — prevents minifier name-collision crash)
+        run: npm ci --legacy-peer-deps
 
       - name: Build web assets and prepare Android project
         run: node scripts/setup-android.mjs
@@ -82,6 +82,10 @@ jobs:
           name: سیلون ${{ github.ref_name }}
           body: |
             # سیلون (Sillon) — نسخه جدید
+
+            ## تازه‌ها
+            - رفع کامل مشکل صفحه سفید هنگام باز کردن برنامه (پایدارسازی بیلد)
+            - حالت تیره واقعی: تم تیره حالا درست کار می‌کند
 
             ## دانلود
             - `Sillon-release.apk` — نصب مستقیم / مارکت‌های ایرانی (بازار، مایکت)

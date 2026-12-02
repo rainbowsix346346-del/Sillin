@@ -125,9 +125,11 @@ export default function App() {
     () => resolvePerformanceProfile(settings.performanceMode),
     [settings.performanceMode]
   );
-  const [accentPalette, setAccentPalette] = useState<AccentPalette>(
+  const [accentPaletteState, setAccentPalette] = useState<AccentPalette>(
     DEFAULT_ACCENT_PALETTE
   );
+  // Hard safety net: never let an undefined palette reach the tree (prevents white screen)
+  const accentPalette = accentPaletteState ?? DEFAULT_ACCENT_PALETTE;
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
 
