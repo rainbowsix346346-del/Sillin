@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { ProgressiveList } from './ProgressiveList';
+import { useState, memo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   LayoutGrid,
@@ -59,7 +60,7 @@ const CATEGORY_META: {
   { id: 'favorites', icon: Heart, tint: '#C26D82' },
 ];
 
-export function LibraryView({
+function LibraryViewInner({
   tracks,
   albums,
   currentTrack,
@@ -227,7 +228,7 @@ export function LibraryView({
         style={{ borderColor: 'var(--border-subtle)' }}
         data-testid="library-track-list"
       >
-        {filteredTracks.map((track, idx) => {
+        {/* progressive */}<ProgressiveList items={filteredTracks}>{(__vis) => __vis.map((track, idx) => {
           const active = currentTrack?.id === track.id;
           return (
             <motion.div
@@ -238,7 +239,7 @@ export function LibraryView({
                 ...BOUNCY_SPRING,
                 delay: Math.min(idx, 8) * 0.03,
               }}
-              className="flex items-center justify-between gap-3 px-4 py-3 transition-colors"
+              className="perf-row flex items-center justify-between gap-3 px-4 py-3 transition-colors"
               style={{ borderTopColor: 'var(--border-subtle)' }}
             >
               <button
@@ -319,7 +320,7 @@ export function LibraryView({
               </div>
             </motion.div>
           );
-        })}
+        })}</ProgressiveList>
       </div>
     );
   };
@@ -549,3 +550,5 @@ export function LibraryView({
     </div>
   );
 }
+
+export const LibraryView = memo(LibraryViewInner);

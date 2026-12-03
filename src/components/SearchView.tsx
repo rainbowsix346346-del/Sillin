@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { ProgressiveList } from './ProgressiveList';
+import { useState, memo } from 'react';
 import { motion } from 'motion/react';
 import { Search, X, Play, Pause, Music2, Upload } from 'lucide-react';
 import { Album, SearchFilter, Track } from '../types/music';
@@ -23,7 +24,7 @@ interface SearchViewProps {
   onTriggerUploadFiles?: () => void;
 }
 
-export function SearchView({
+function SearchViewInner({
   tracks,
   albums,
   currentTrack,
@@ -276,7 +277,7 @@ export function SearchView({
                 className="vinyl-card divide-y overflow-hidden"
                 style={{ borderColor: 'var(--border-subtle)' }}
               >
-                {results.tracks.map((track, idx) => {
+                {/* progressive */}<ProgressiveList items={results.tracks}>{(__vis) => __vis.map((track, idx) => {
                   const active = currentTrack?.id === track.id;
                   return (
                     <motion.div
@@ -356,7 +357,7 @@ export function SearchView({
                       </div>
                     </motion.div>
                   );
-                })}
+                })}</ProgressiveList>
               </div>
             </section>
           )}
@@ -473,3 +474,5 @@ export function SearchView({
     </div>
   );
 }
+
+export const SearchView = memo(SearchViewInner);

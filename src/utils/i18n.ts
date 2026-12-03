@@ -620,7 +620,7 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
     aboutSupportSection: 'About & Support',
     aboutTagline: 'Minimal studio offline music player with dynamic cover-art theming and tactile vinyl playback.',
     developerLabel: 'Crafted by',
-    developerValue: 'Sillon Audio Studio · v2.0',
+    developerValue: 'Sillon Audio Studio',
     reportBugBtn: 'Report Bug / Contact Support',
     supportModalTitle: 'Support & Bug Report',
     supportModalBody:
@@ -944,7 +944,7 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
     aboutSupportSection: 'درباره و پشتیبانی',
     aboutTagline: 'پخش‌کننده موسیقی آفلاین با طراحی استودیویی، تم پویا از رنگ کاور و صفحه گرامافون واقعی.',
     developerLabel: 'توسعه‌یافته توسط',
-    developerValue: 'استودیو صوتی سیلون · نسخه ۲.۰',
+    developerValue: 'استودیو صوتی سیلون',
     reportBugBtn: 'گزارش خطا / تماس با پشتیبانی',
     supportModalTitle: 'پشتیبانی و گزارش خطا',
     supportModalBody:
@@ -952,8 +952,8 @@ export const TRANSLATIONS: Record<AppLanguage, Translations> = {
     copyDiagnosticsBtn: 'کپی اطلاعات دستگاه',
     diagnosticsCopiedNotice: 'اطلاعات دستگاه کپی شد',
     sendEmailBtn: 'ارسال ایمیل پشتیبانی',
-    whatsNewBtn: 'تغییرات نسخه جدید',
-    whatsNewTitle: 'تازه‌های سیلون',
+    whatsNewBtn: 'تغییرات نسخه',
+    whatsNewTitle: 'تغییرات نسخه‌های سیلون',
     whatsNewItems: [
       'ورود آنی بدون صفحه لودینگ همراه با اسکن خودکار کتابخانه در پس‌زمینه',
       'تم پویای تاریک و روشن بر اساس رنگ کاور با پیش‌نمایش زنده ۳ رنگ',

@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, memo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { createPortal } from 'react-dom';
 import {
   Languages,
   Filter,
@@ -53,6 +54,7 @@ import {
 } from '../data/catalog';
 import { Translations } from '../utils/i18n';
 import { formatCacheSize } from '../utils/localScanner';
+import { CHANGELOG, APP_VERSION, APP_VERSION_CODE, toPersianDigits } from '../data/changelog';
 import { CoverArt } from './CoverArt';
 import { AudioVisualizerCanvas } from './AudioVisualizerCanvas';
 import { BubbleBackButton } from './BubbleBackButton';
@@ -130,7 +132,7 @@ function StudioToggle({
   );
 }
 
-export function SettingsView({
+function SettingsViewInner({
   settings,
   allTracks,
   albumsCount,
@@ -241,9 +243,11 @@ export function SettingsView({
     window.setTimeout(() => setSavedFeedback(false), 2000);
   };
 
+  const isFa = settings.language === 'fa';
+
   const handleCopyDiagnostics = async () => {
     const report = [
-      'Sillon Audio Studio v2.0',
+      `Sillon ${APP_VERSION} (build ${APP_VERSION_CODE})`,
       `Language: ${settings.language} (${settings.languagePreference})`,
       `Appearance: ${settings.appearanceMode} / ${settings.colorThemeSource}`,
       `Player Mode: ${settings.nowPlayingMode} · Seekbar: ${settings.seekbarStyle}`,
@@ -1835,7 +1839,7 @@ export function SettingsView({
                       border: '1px solid var(--border-subtle)',
                     }}
                   >
-                    v2.0
+                    {isFa ? `نسخه ${toPersianDigits(APP_VERSION)}` : `v${APP_VERSION}`}
                   </span>
                 </div>
                 <p
@@ -1849,6 +1853,15 @@ export function SettingsView({
                   style={{ color: 'var(--ink-muted)' }}
                 >
                   {t.developerLabel}: {t.developerValue}
+                </p>
+                <p
+                  className="text-[11px] mt-0.5 tabular-nums"
+                  style={{ color: 'var(--ink-muted)' }}
+                  data-testid="app-version-line"
+                >
+                  {isFa
+                    ? `نسخه‌ی برنامه: ${toPersianDigits(APP_VERSION)} (بیلد ${toPersianDigits(APP_VERSION_CODE)})`
+                    : `App version: ${APP_VERSION} (build ${APP_VERSION_CODE})`}
                 </p>
               </div>
             </div>
@@ -1892,7 +1905,8 @@ export function SettingsView({
       </section>
 
       {/* Contact Support / Bug Report Modal */}
-      <AnimatePresence>
+      {typeof document !== 'undefined' && createPortal(
+<AnimatePresence>
         {showSupportModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
             <motion.div
@@ -1994,10 +2008,13 @@ export function SettingsView({
             </motion.div>
           </div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+        document.body
+      )}
 
       {/* What's New Spring Modal */}
-      <AnimatePresence>
+      {typeof document !== 'undefined' && createPortal(
+<AnimatePresence>
         {showWhatsNew && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
             <motion.div
@@ -2042,22 +2059,63 @@ export function SettingsView({
                 </h3>
               </div>
 
-              <ul className="space-y-2.5">
-                {t.whatsNewItems.map((item, idx) => (
-                  <li
-                    key={idx}
-                    className="flex items-start gap-2.5 text-sm leading-relaxed"
-                    style={{ color: 'var(--ink)' }}
-                  >
-                    <span
-                      className="w-2 h-2 rounded-full mt-2 shrink-0"
-                      style={{ backgroundColor: 'var(--accent)' }}
-                      aria-hidden="true"
-                    />
-                    <span>{item}</span>
-                  </li>
+              <div
+                className="space-y-4 max-h-[58vh] overflow-y-auto pe-1 -me-1"
+                data-testid="whats-new-history"
+              >
+                {CHANGELOG.map((entry, entryIdx) => (
+                  <div key={entry.version} className="space-y-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span
+                        className="px-2.5 py-1 rounded-full text-[11px] font-bold tabular-nums"
+                        style={
+                          entryIdx === 0
+                            ? { backgroundColor: 'var(--accent)', color: '#fff' }
+                            : {
+                                backgroundColor: 'var(--accent-soft)',
+                                color: 'var(--accent)',
+                              }
+                        }
+                      >
+                        {isFa ? `نسخه ${toPersianDigits(entry.version)}` : `v${entry.version}`}
+                      </span>
+                      {entryIdx === 0 && (
+                        <span
+                          className="text-[11px] font-semibold"
+                          style={{ color: 'var(--accent)' }}
+                        >
+                          {isFa ? 'نسخه‌ی فعلی شما' : 'Your current version'}
+                        </span>
+                      )}
+                      <span
+                        className="text-[11px] tabular-nums ms-auto"
+                        style={{ color: 'var(--ink-muted)' }}
+                      >
+                        {isFa ? toPersianDigits(entry.date.replace(/-/g, '/')) : entry.date}
+                      </span>
+                    </div>
+                    <ul className="space-y-2">
+                      {(isFa ? entry.fa : entry.en).map((item, idx) => (
+                        <li
+                          key={idx}
+                          className="flex items-start gap-2.5 text-sm leading-relaxed"
+                          style={{ color: entryIdx === 0 ? 'var(--ink)' : 'var(--ink-secondary)' }}
+                        >
+                          <span
+                            className="w-2 h-2 rounded-full mt-2 shrink-0"
+                            style={{
+                              backgroundColor: 'var(--accent)',
+                              opacity: entryIdx === 0 ? 1 : 0.55,
+                            }}
+                            aria-hidden="true"
+                          />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 ))}
-              </ul>
+              </div>
 
               <div className="flex justify-end pt-1">
                 <motion.button
@@ -2074,7 +2132,11 @@ export function SettingsView({
             </motion.div>
           </div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+        document.body
+      )}
     </div>
   );
 }
+
+export const SettingsView = memo(SettingsViewInner);

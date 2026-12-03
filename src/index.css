@@ -247,3 +247,9 @@ input[type="range"].tactile-slider::-webkit-slider-thumb {
     scroll-behavior: auto !important;
   }
 }
+
+/* Performance: let the WebView skip layout/paint of off-screen list rows */
+.perf-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 68px;
+}

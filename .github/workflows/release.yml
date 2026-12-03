@@ -45,6 +45,9 @@ jobs:
         with:
           node-version: '24'
 
+      - name: Check version + in-app changelog
+        run: node scripts/check-version.mjs
+
       - name: Install web dependencies (locked versions — prevents minifier name-collision crash)
         run: npm ci --legacy-peer-deps
 
@@ -80,18 +83,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           name: سیلون ${{ github.ref_name }}
-          body: |
-            # سیلون (Sillon) — نسخه جدید
-
-            ## تازه‌ها
-            - پلیر پایین صفحه حالا یک کادر رنگی و خوانا دارد و دیگر با لیست آهنگ‌ها قاطی نمی‌شود
-            - کاور آهنگ‌های گوشی (عکس داخل فایل) خوانده و نمایش داده می‌شود
-            - نوتیفیکیشن پخش جدید: کارت بزرگ مدیا (مثل موزیک شیائومی) با کاور یا طرح رنگی هم‌رنگ برنامه، نوار پیشرفت زنده، جابه‌جایی با کشیدن، قبلی / توقف-پخش / بعدی
-            - رفع اجرای دوباره‌ی دکمه‌ی «بعدی» از نوتیفیکیشن
-
-            ## دانلود
-            - `Sillon-release.apk` — نصب مستقیم / مارکت‌های ایرانی (بازار، مایکت)
-            - `Sillon-release.aab` — گوگل‌پلی
+          body_path: out/release-notes.md
           files: |
             out/Sillon-release.apk
             out/Sillon-release.aab

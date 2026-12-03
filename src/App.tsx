@@ -1069,6 +1069,22 @@ export default function App() {
     });
   }, [currentTrack, duration, handleNext, handlePrev, handleSeek, handleStop]);
 
+  // Stable callbacks so memoized views don't re-render on every playback tick
+  const goHome = useCallback(() => setActiveTab('home'), []);
+  const goSearch = useCallback(() => setActiveTab('search'), []);
+  const openAlbumsFolders = useCallback(() => {
+    setLibraryCategory(null);
+    setActiveTab('library');
+  }, []);
+  const triggerUploadFiles = useCallback(() => fileInputRef.current?.click(), []);
+  const triggerUploadFolder = useCallback(() => folderInputRef.current?.click(), []);
+  const scanDeviceMusic = useCallback(() => {
+    void handleScanDeviceMusic();
+  }, [handleScanDeviceMusic]);
+  const openGoogleDrive = useCallback(() => {
+    void handleOpenGoogleDrive();
+  }, [handleOpenGoogleDrive]);
+
   const handleCycleRepeat = useCallback(() => {
     setRepeat((prev) =>
       prev === 'off' ? 'all' : prev === 'all' ? 'one' : 'off'
@@ -1177,13 +1193,10 @@ export default function App() {
                 onPlayTrack={handlePlayTrack}
                 onPlayTrackList={handlePlayTrackList}
                 onToggleFavorite={handleToggleFavorite}
-                onOpenSearch={() => setActiveTab('search')}
-                onOpenAlbumsFolders={() => {
-                  setLibraryCategory(null);
-                  setActiveTab('library');
-                }}
-                onTriggerUploadFiles={() => fileInputRef.current?.click()}
-                onTriggerUploadFolder={() => folderInputRef.current?.click()}
+                onOpenSearch={goSearch}
+                onOpenAlbumsFolders={openAlbumsFolders}
+                onTriggerUploadFiles={triggerUploadFiles}
+                onTriggerUploadFolder={triggerUploadFolder}
               />
             )}
 
@@ -1194,11 +1207,11 @@ export default function App() {
                 currentTrack={currentTrack}
                 isPlaying={isPlaying}
                 t={t}
-                onBack={() => setActiveTab('home')}
+                onBack={goHome}
                 onPlayTrack={handlePlayTrack}
                 onPlayAlbum={handlePlayAlbum}
                 onToggleFavorite={handleToggleFavorite}
-                onTriggerUploadFiles={() => fileInputRef.current?.click()}
+                onTriggerUploadFiles={triggerUploadFiles}
               />
             )}
 
@@ -1211,14 +1224,14 @@ export default function App() {
                 isScanning={isScanning}
                 selectedCategory={libraryCategory}
                 t={t}
-                onBack={() => setActiveTab('home')}
+                onBack={goHome}
                 onSelectCategory={setLibraryCategory}
                 onPlayTrack={handlePlayTrack}
                 onPlayAlbum={handlePlayAlbum}
                 onToggleFavorite={handleToggleFavorite}
-                onScanDeviceMusic={() => void handleScanDeviceMusic()}
-                onTriggerUpload={() => fileInputRef.current?.click()}
-                onOpenGoogleDrive={() => void handleOpenGoogleDrive()}
+                onScanDeviceMusic={scanDeviceMusic}
+                onTriggerUpload={triggerUploadFiles}
+                onOpenGoogleDrive={openGoogleDrive}
               />
             )}
 
@@ -1229,11 +1242,11 @@ export default function App() {
                 currentTrack={currentTrack}
                 isPlaying={isPlaying}
                 t={t}
-                onBack={() => setActiveTab('home')}
+                onBack={goHome}
                 onPlayTrack={handlePlayTrack}
                 onPlayAlbum={handlePlayAlbum}
                 onToggleFavorite={handleToggleFavorite}
-                onTriggerUploadFiles={() => fileInputRef.current?.click()}
+                onTriggerUploadFiles={triggerUploadFiles}
               />
             )}
 
@@ -1251,13 +1264,13 @@ export default function App() {
                 outputId={outputId}
                 performance={performance}
                 t={t}
-                onBack={() => setActiveTab('home')}
+                onBack={goHome}
                 onOpenEqualizer={handleOpenEqualizer}
                 onUpdateSettings={handleUpdateSettings}
                 onUpdateTrackMeta={handleUpdateTrackMeta}
                 onClearCoverCache={handleClearCoverCache}
-                onScanDeviceMusic={() => void handleScanDeviceMusic()}
-                onTriggerUploadFiles={() => fileInputRef.current?.click()}
+                onScanDeviceMusic={scanDeviceMusic}
+                onTriggerUploadFiles={triggerUploadFiles}
                 onShowNotice={showNotice}
               />
             )}

@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
+import { ProgressiveList } from './ProgressiveList';
+import { useMemo, useRef, useState, memo } from 'react';
 import { motion } from 'motion/react';
 import {
   Play,
@@ -38,7 +39,7 @@ interface HomeViewProps {
   onTriggerUploadFolder: () => void;
 }
 
-export function HomeView({
+function HomeViewInner({
   albums,
   tracks,
   currentTrack,
@@ -490,12 +491,12 @@ export function HomeView({
               className="vinyl-card divide-y overflow-hidden"
               style={{ borderColor: 'var(--border-subtle)' }}
             >
-              {tracks.map((track) => {
+              {/* progressive */}<ProgressiveList items={tracks}>{(__vis) => __vis.map((track) => {
                 const active = currentTrack?.id === track.id;
                 return (
                   <div
                     key={track.id}
-                    className="flex items-center justify-between gap-3 px-3.5 py-2.5 transition-colors"
+                    className="perf-row flex items-center justify-between gap-3 px-3.5 py-2.5 transition-colors"
                     style={{
                       borderColor: 'var(--border-subtle)',
                       backgroundColor: active ? 'var(--accent-tint)' : 'transparent',
@@ -564,7 +565,7 @@ export function HomeView({
                     </div>
                   </div>
                 );
-              })}
+              })}</ProgressiveList>
             </div>
           </section>
         </>
@@ -572,3 +573,5 @@ export function HomeView({
     </div>
   );
 }
+
+export const HomeView = memo(HomeViewInner);

@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { ProgressiveList } from './ProgressiveList';
+import { useRef, useState, memo } from 'react';
 import { motion } from 'motion/react';
 import {
   ChevronUp,
@@ -31,7 +32,7 @@ interface ExploreViewProps {
   onTriggerUploadFiles: () => void;
 }
 
-export function ExploreView({
+function ExploreViewInner({
   tracks,
   albums,
   currentTrack,
@@ -253,7 +254,7 @@ export function ExploreView({
           </div>
 
           <div className="space-y-3 py-2">
-            {items.map((item, idx) => {
+            <ProgressiveList items={items as Array<Track | Album>} initial={Math.max(40, safeActiveIndex + 20)}>{(__vis) => (__vis as typeof items).map((item, idx) => {
               const isActive = idx === safeActiveIndex;
               const curve = computeCarouselOffset(idx, safeActiveIndex);
               const isTrackMode = mode === 'tracks';
@@ -411,7 +412,7 @@ export function ExploreView({
                   )}
                 </motion.div>
               );
-            })}
+            })}</ProgressiveList>
           </div>
         </div>
 
@@ -522,3 +523,5 @@ export function ExploreView({
     </div>
   );
 }
+
+export const ExploreView = memo(ExploreViewInner);

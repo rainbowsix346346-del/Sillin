@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { motion } from 'motion/react';
 import {
   Home,
@@ -28,7 +29,7 @@ interface BottomNavProps {
  * - Zero duplicate floating mini-player above the bar.
  * - Smooth GPU-accelerated CSS rotation paused seamlessly when playback pauses.
  */
-export function BottomNav({
+function BottomNavInner({
   activeTab,
   currentTrack,
   isPlaying,
@@ -233,3 +234,5 @@ export function BottomNav({
     </nav>
   );
 }
+
+export const BottomNav = memo(BottomNavInner);
