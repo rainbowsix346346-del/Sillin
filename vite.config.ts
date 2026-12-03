@@ -34,6 +34,15 @@ export default defineConfig(() => {
         '@': path.resolve(__dirname, '.'),
       },
     },
+    build: {
+      // Many Android phones run an old, non-updatable System WebView (Chromium 80-98).
+      // Transpile syntax down so the bundle parses and runs there too.
+      target: ['es2019', 'chrome79'],
+      cssTarget: ['chrome79'],
+      // The default Rolldown/Oxc minifier previously produced a name collision that
+      // crashed release builds on real devices. Use the battle-tested esbuild minifier.
+      minify: 'esbuild' as const,
+    },
     optimizeDeps: {
       include: ['react', 'react-dom', 'motion/react'],
     },

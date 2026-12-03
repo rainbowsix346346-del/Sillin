@@ -37,6 +37,7 @@ import {
   convertCapacitorUri,
   extractFolderPathFromFile,
   filterTracksByLibraryRules,
+  isCapacitorNative,
   isSupportedAudioFile,
   scanDeviceMusicLibrary,
   ScannedAudioEntry,
@@ -137,6 +138,7 @@ export default function App() {
   const folderInputRef = useRef<HTMLInputElement>(null);
   const audioUrlsRef = useRef<string[]>([]);
   const coverUrlsRef = useRef<string[]>([]);
+  const knownNativeIdsRef = useRef<Set<string>>(new Set());
 
   const t = TRANSLATIONS[settings.language];
 
@@ -649,6 +651,9 @@ export default function App() {
     [tracks.length, albums.length, showNotice]
   );
 
+  const ingestRef = useRef(ingestAudioEntries);
+  ingestRef.current = ingestAudioEntries;
+
   const ingestLocalFileList = useCallback(
     async (fileList: FileList | File[]) => {
       const entries: ScannedAudioEntry[] = Array.from(fileList).map((file) => ({
@@ -667,15 +672,59 @@ export default function App() {
       if (active) setShowSplash(false);
     }, 1600);
 
-    void scanDeviceMusicLibrary({ autoLaunch: true }).then((result) => {
-      if (active && result.entries.length > 0) {
-        void ingestAudioEntries(result.entries, { autoPlay: false });
+    // Automatic device scan. Runs on launch, retries once if the native bridge
+    // wasn't ready, and runs again whenever the app returns to the foreground
+    // (e.g. after the user granted the audio permission in Android settings, or
+    // downloaded new songs) so the library always stays in sync by itself.
+    let scanning = false;
+    let lastScanAt = 0;
+    const runAutoScan = async (attempt = 0): Promise<void> => {
+      if (!active || scanning) return;
+      scanning = true;
+      lastScanAt = Date.now();
+      try {
+        const result = await scanDeviceMusicLibrary({ autoLaunch: true });
+        if (!active) return;
+        const fresh = result.entries.filter(
+          (e) => !e.nativeTrack || !knownNativeIdsRef.current.has(`native-${e.nativeTrack.id}`)
+        );
+        fresh.forEach((e) => {
+          if (e.nativeTrack) knownNativeIdsRef.current.add(`native-${e.nativeTrack.id}`);
+        });
+        if (fresh.length > 0) {
+          await ingestRef.current(fresh, { autoPlay: false });
+        } else if (
+          isCapacitorNative() &&
+          result.source === 'fallback-needed' &&
+          attempt < 2
+        ) {
+          // Native plugin threw or wasn't registered yet — try again shortly.
+          window.setTimeout(() => {
+            void runAutoScan(attempt + 1);
+          }, 1500);
+        }
+      } catch (err) {
+        console.warn('[Sillon] auto scan failed', err);
+      } finally {
+        scanning = false;
       }
-    });
+    };
+
+    void runAutoScan();
+
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastScanAt > 3000) {
+        void runAutoScan();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
 
     return () => {
       active = false;
       window.clearTimeout(splashTimer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

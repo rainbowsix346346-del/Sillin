@@ -150,7 +150,11 @@ public class SillonMediaScannerPlugin extends Plugin {
                 MediaStore.Audio.Media.YEAR
             };
 
-            String selection = MediaStore.Audio.Media.IS_MUSIC + " != 0";
+            // Include every real audio file (many downloaded songs are not flagged IS_MUSIC),
+            // only leave out system ringtones / notification / alarm sounds.
+            String selection = MediaStore.Audio.Media.IS_RINGTONE + " == 0 AND "
+                + MediaStore.Audio.Media.IS_NOTIFICATION + " == 0 AND "
+                + MediaStore.Audio.Media.IS_ALARM + " == 0";
             String sortOrder = MediaStore.Audio.Media.DATE_ADDED + " DESC";
 
             try (Cursor cursor = resolver.query(collection, projection, selection, null, sortOrder)) {
@@ -174,7 +178,8 @@ public class SillonMediaScannerPlugin extends Plugin {
                         String filePath = cursor.getString(dataCol);
                         int year = cursor.getInt(yearCol);
 
-                        if (durationMs < 5000) continue; // skip tiny UI sounds
+                        // skip tiny UI sounds; duration 0 means MediaStore has not parsed it yet - keep those
+                        if (durationMs > 0 && durationMs < 5000) continue;
 
                         Uri contentUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id);
                         Uri artUri = ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), albumId);
@@ -190,7 +195,7 @@ public class SillonMediaScannerPlugin extends Plugin {
                         item.put("title", title != null ? title : "Unknown Track");
                         item.put("artist", (artist != null && !artist.equals("<unknown>")) ? artist : "Unknown Artist");
                         item.put("album", (album != null && !album.equals("<unknown>")) ? album : "Singles");
-                        item.put("duration", Math.round(durationMs / 1000.0));
+                        item.put("duration", durationMs > 0 ? Math.round(durationMs / 1000.0) : 0);
                         item.put("contentUri", contentUri.toString());
                         item.put("filePath", filePath != null ? filePath : "");
                         item.put("folderPath", folderPath);
