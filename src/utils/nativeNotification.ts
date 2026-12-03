@@ -62,6 +62,7 @@ export type NativeMediaAction = 'play' | 'pause' | 'next' | 'prev';
 export function addNativeMediaActionListener(
   handler: (action: NativeMediaAction) => void
 ): () => void {
+  type ListenerHandle = { remove: () => unknown };
   const cap = typeof window !== 'undefined'
     ? (
         window as unknown as {
@@ -70,20 +71,40 @@ export function addNativeMediaActionListener(
               plugin: string,
               event: string,
               cb: (data: { action: string }) => void
-            ) => Promise<{ remove: () => void }>;
+            ) => ListenerHandle | Promise<ListenerHandle>;
           };
         }
       ).Capacitor
     : undefined;
   if (!cap?.addListener) return () => {};
-  const handle = cap.addListener('SillonMediaNotification', 'action', (data) => {
-    if (data && typeof data.action === 'string') {
-      handler(data.action as NativeMediaAction);
-    }
-  });
+  let handle: ListenerHandle | Promise<ListenerHandle> | undefined;
+  try {
+    // NOTE: the Android native bridge returns the handle synchronously
+    // ({ remove }), while @capacitor/core returns a Promise. Support both.
+    handle = cap.addListener('SillonMediaNotification', 'action', (data) => {
+      if (data && typeof data.action === 'string') {
+        handler(data.action as NativeMediaAction);
+      }
+    });
+  } catch {
+    return () => {};
+  }
   return () => {
-    handle
-      .then((h) => h.remove())
-      .catch(() => {});
+    try {
+      const h = handle;
+      if (!h) return;
+      if (typeof (h as Promise<ListenerHandle>).then === 'function') {
+        (h as Promise<ListenerHandle>)
+          .then((x) => x?.remove?.())
+          .catch(() => {});
+      } else {
+        const r = (h as ListenerHandle).remove?.();
+        if (r && typeof (r as Promise<unknown>).catch === 'function') {
+          (r as Promise<unknown>).catch(() => {});
+        }
+      }
+    } catch {
+      /* ignore */
+    }
   };
 }
