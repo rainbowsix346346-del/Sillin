@@ -45,14 +45,20 @@ export function MiniPlayer({
       initial={{ opacity: 0, y: 18, scale: 0.94 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={BOUNCY_SPRING}
-      className="frosted-mini-player rounded-[28px] px-2.5 py-2 flex items-center gap-2 relative overflow-hidden"
+      className="frosted-mini-player rounded-[28px] px-2.5 py-2 flex items-center gap-2 relative overflow-hidden accent-transition"
       data-testid="floating-mini-player"
       data-mini-accent={accentPalette.accent}
+      style={{
+        // Solid, album-tinted card so the player never blends into the list behind it
+        background: `linear-gradient(115deg, rgba(${accentPalette.rgb.join(',')}, ${accentPalette.isDark ? 0.34 : 0.22}) 0%, rgba(${accentPalette.rgb.join(',')}, ${accentPalette.isDark ? 0.16 : 0.1}) 55%, rgba(${accentPalette.rgb.join(',')}, ${accentPalette.isDark ? 0.26 : 0.16}) 100%), var(--surface-elevated)`,
+        border: `1px solid rgba(${accentPalette.rgb.join(',')}, ${accentPalette.isDark ? 0.45 : 0.32})`,
+        boxShadow: `0 10px 28px -10px rgba(${accentPalette.rgb.join(',')}, 0.55), 0 2px 8px rgba(0, 0, 0, ${accentPalette.isDark ? 0.35 : 0.08}), inset 0 1px 0 rgba(255, 255, 255, ${accentPalette.isDark ? 0.08 : 0.5})`,
+      }}
     >
       {/* Dynamic Album-Tinted Ambient Glass Wash */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 -z-0 opacity-90 accent-transition"
+        className="pointer-events-none absolute inset-0 -z-0 opacity-60 accent-transition"
         style={{
           background: `radial-gradient(ellipse 68% 120% at 14% 50%, ${accentPalette.auraPrimary} 0%, transparent 65%), radial-gradient(ellipse 60% 110% at 88% 50%, ${accentPalette.auraSecondary} 0%, transparent 70%)`,
         }}
@@ -68,7 +74,7 @@ export function MiniPlayer({
         <motion.div
           layoutId="player-art"
           transition={BOUNCY_SPRING}
-          className="relative w-10 h-10 rounded-[13px] p-[2px] bg-white/80 ring-1 ring-white/95 shrink-0 shadow-xs overflow-hidden"
+          className="relative w-10 h-10 rounded-[13px] p-[2px] bg-white/20 ring-1 ring-white/30 shrink-0 shadow-xs overflow-hidden"
         >
           <CoverArt
             src={track.coverUrl}
@@ -82,11 +88,12 @@ export function MiniPlayer({
           <motion.div
             layoutId="player-title"
             transition={BOUNCY_SPRING}
-            className="text-[13.5px] font-semibold text-[#1D2238] leading-tight"
+            className="text-[13.5px] font-semibold leading-tight"
+            style={{ color: 'var(--ink)' }}
           >
             <MarqueeText text={track.title} />
           </motion.div>
-          <div className="text-[11.5px] text-[#545C7A] mt-0.5 leading-tight">
+          <div className="text-[11.5px] mt-0.5 leading-tight" style={{ color: 'var(--ink-secondary)' }}>
             <MarqueeText text={track.artist} />
           </div>
         </div>
@@ -106,7 +113,8 @@ export function MiniPlayer({
           transition={BOUNCY_SPRING}
           onClick={onPrev}
           aria-label="Previous track"
-          className="w-8 h-9 sm:w-9 sm:h-9 rounded-full hover:bg-white/75 text-[#1D2238] flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          style={{ color: 'var(--ink)' }}
+          className="w-8 h-9 sm:w-9 sm:h-9 rounded-full hover:bg-white/10 flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         >
           <SkipBack className="w-[15px] h-[15px] fill-current" />
         </motion.button>
@@ -140,7 +148,8 @@ export function MiniPlayer({
           transition={BOUNCY_SPRING}
           onClick={onNext}
           aria-label="Next track"
-          className="w-8 h-9 sm:w-9 sm:h-9 rounded-full hover:bg-white/75 text-[#1D2238] flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          style={{ color: 'var(--ink)' }}
+          className="w-8 h-9 sm:w-9 sm:h-9 rounded-full hover:bg-white/10 flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         >
           <SkipForward className="w-[15px] h-[15px] fill-current" />
         </motion.button>
@@ -153,7 +162,8 @@ export function MiniPlayer({
           transition={BOUNCY_SPRING}
           onClick={onStop}
           aria-label="Stop playback"
-          className="w-7 h-8 sm:w-8 sm:h-8 rounded-full bg-[#1D2238]/[0.06] hover:bg-white/80 text-[#545C7A] hover:text-[#1D2238] flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          style={{ color: 'var(--ink-secondary)', backgroundColor: `rgba(${accentPalette.rgb.join(',')}, 0.14)` }}
+          className="w-7 h-8 sm:w-8 sm:h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         >
           <Square className="w-3 h-3 fill-current rounded-[1.5px]" />
         </motion.button>
@@ -163,8 +173,9 @@ export function MiniPlayer({
       <div
         dir="ltr"
         data-testid="mini-player-progress"
-        className="absolute bottom-0 inset-x-5 h-[3px] bg-[#1D2238]/10 rounded-full overflow-hidden z-10"
+        className="absolute bottom-0 inset-x-5 h-[3px] rounded-full overflow-hidden z-10"
         aria-hidden="true"
+        style={{ backgroundColor: `rgba(${accentPalette.rgb.join(',')}, 0.18)` }}
       >
         <div
           data-testid="mini-player-progress-fill"

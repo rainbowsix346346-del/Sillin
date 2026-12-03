@@ -32,6 +32,12 @@ interface SillonMediaScannerPlugin {
     granted: boolean;
     tracks: NativeScannedTrack[];
   }>;
+  getArtwork?: (options: {
+    contentUri: string;
+    filePath: string;
+    albumArtUri: string;
+    size: number;
+  }) => Promise<{ dataUrl?: string }>;
 }
 
 interface CapacitorFilesystemPlugin {
@@ -70,6 +76,30 @@ function getCapacitor(): CapacitorGlobal | undefined {
 
 export function isCapacitorNative(): boolean {
   return Boolean(getCapacitor()?.isNativePlatform?.());
+}
+
+/**
+ * Reads the embedded cover of a device (MediaStore) track through the native plugin.
+ * Resolves to a JPEG data URL, or '' when the file has no artwork / on web. Never rejects.
+ */
+export async function loadNativeArtwork(
+  source: { contentUri: string; filePath?: string; albumArtUri?: string },
+  size = 320
+): Promise<string> {
+  const scanner = getCapacitor()?.Plugins?.SillonMediaScanner;
+  if (!scanner || typeof scanner.getArtwork !== 'function') return '';
+  try {
+    const res = await scanner.getArtwork({
+      contentUri: source.contentUri || '',
+      filePath: source.filePath || '',
+      albumArtUri: source.albumArtUri || '',
+      size,
+    });
+    const url = res && typeof res.dataUrl === 'string' ? res.dataUrl : '';
+    return url.startsWith('data:image/') ? url : '';
+  } catch {
+    return '';
+  }
 }
 
 export function convertCapacitorUri(uri: string): string {

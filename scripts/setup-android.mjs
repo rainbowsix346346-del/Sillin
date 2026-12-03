@@ -215,6 +215,37 @@ public class SillonMediaScannerPlugin extends Plugin {
             call.resolve(result);
         }).start();
     }
+
+    private static final java.util.concurrent.ExecutorService ART_EXECUTOR =
+        java.util.concurrent.Executors.newFixedThreadPool(2);
+
+    /**
+     * Returns the embedded cover of one audio item as a small JPEG data URL
+     * ({ dataUrl: "" } when the file has no artwork). Never rejects.
+     */
+    @PluginMethod
+    public void getArtwork(PluginCall call) {
+        final String contentUri = call.getString("contentUri", "");
+        final String filePath = call.getString("filePath", "");
+        final String albumArtUri = call.getString("albumArtUri", "");
+        Integer sizeArg = call.getInt("size", 320);
+        final int size = Math.max(64, Math.min(1024, sizeArg == null ? 320 : sizeArg));
+        ART_EXECUTOR.execute(() -> {
+            JSObject ret = new JSObject();
+            String dataUrl = "";
+            try {
+                android.graphics.Bitmap bmp = SillonArtwork.loadAudioCover(
+                    getContext(), contentUri, filePath, albumArtUri, size);
+                if (bmp != null) {
+                    dataUrl = SillonArtwork.toJpegDataUrl(bmp, 82);
+                }
+            } catch (Throwable ignored) {
+                dataUrl = "";
+            }
+            ret.put("dataUrl", dataUrl);
+            call.resolve(ret);
+        });
+    }
 }
 `;
 

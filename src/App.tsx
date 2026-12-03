@@ -27,6 +27,7 @@ import {
   DEFAULT_ACCENT_PALETTE,
   extractAccentFromImage,
 } from './utils/colorExtract';
+import { setNativeNotificationPalette } from './utils/nativeNotification';
 import {
   getNextTrackIndex,
   getPrevTrackIndex,
@@ -39,6 +40,7 @@ import {
   filterTracksByLibraryRules,
   isCapacitorNative,
   isSupportedAudioFile,
+  loadNativeArtwork,
   scanDeviceMusicLibrary,
   ScannedAudioEntry,
 } from './utils/localScanner';
@@ -139,6 +141,11 @@ export default function App() {
   const audioUrlsRef = useRef<string[]>([]);
   const coverUrlsRef = useRef<string[]>([]);
   const knownNativeIdsRef = useRef<Set<string>>(new Set());
+  // Where to read each device track's embedded cover from (native MediaStore item)
+  const nativeArtSourcesRef = useRef<
+    Map<string, { contentUri: string; filePath: string; albumArtUri: string }>
+  >(new Map());
+  const artAttemptedRef = useRef<Set<string>>(new Set());
 
   const t = TRANSLATIONS[settings.language];
 
@@ -380,47 +387,6 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [isPlaying, currentTrack, repeat, queue.length, handleNext]);
 
-  // Sync Android Notification Shade & Lock Screen MediaSession controls
-  useEffect(() => {
-    syncMediaSessionMetadata(currentTrack);
-  }, [
-    currentTrack?.id,
-    currentTrack?.title,
-    currentTrack?.artist,
-    currentTrack?.albumTitle,
-    currentTrack?.coverUrl,
-  ]);
-
-  useEffect(() => {
-    syncMediaSessionPlaybackState(isPlaying, Boolean(currentTrack));
-  }, [isPlaying, currentTrack]);
-
-  useEffect(() => {
-    syncMediaSessionPositionState(duration, currentTime, playbackRate);
-  }, [duration, currentTime, playbackRate]);
-
-  useEffect(() => {
-    return registerMediaSessionHandlers({
-      onPlay: () => setIsPlaying(true),
-      onPause: () => setIsPlaying(false),
-      onStop: () => {
-        setIsPlaying(false);
-        vinylAudioEngine.stop();
-        setCurrentTime(0);
-      },
-      onNextTrack: handleNext,
-      onPreviousTrack: handlePrev,
-      onSeekTo: (sec) => {
-        vinylAudioEngine.seek(sec);
-        setCurrentTime(sec);
-      },
-      onSeekBy: (delta) => {
-        const nextPos = Math.max(0, vinylAudioEngine.getCurrentTime() + delta);
-        vinylAudioEngine.seek(nextPos);
-        setCurrentTime(nextPos);
-      },
-    });
-  }, [handleNext, handlePrev]);
 
   // Sleep timer countdown
   useEffect(() => {
@@ -479,6 +445,11 @@ export default function App() {
           const albumKey = `${nt.album.toLowerCase()}::${nt.artist.toLowerCase()}`;
           const albumId = `alb-${albumKey.replace(/[^a-z0-9\u0600-\u06FF]+/g, '-')}`;
           const trackId = `native-${nt.id}`;
+          nativeArtSourcesRef.current.set(trackId, {
+            contentUri: nt.contentUri || '',
+            filePath: nt.filePath || '',
+            albumArtUri: nt.albumArtUri || '',
+          });
 
           const track: Track = {
             id: trackId,
@@ -964,6 +935,101 @@ export default function App() {
       syncMediaSessionPositionState(dur, 0, playbackRate);
     }
   }, [duration, playbackRate]);
+
+  // Native notification follows the app's live accent palette (fallback artwork + tint)
+  useEffect(() => {
+    try {
+      setNativeNotificationPalette({
+        accent: accentPalette.accent,
+        accentSecondary: accentPalette.accentSecondary,
+        accentWarm: accentPalette.accentWarm,
+      });
+    } catch {
+      /* ignore */
+    }
+  }, [accentPalette.accent, accentPalette.accentSecondary, accentPalette.accentWarm]);
+
+  // Lazily read embedded cover art of device (MediaStore) tracks, current track first.
+  useEffect(() => {
+    if (!isCapacitorNative()) return;
+    const pending = tracks.filter(
+      (tr) =>
+        tr.id.startsWith('native-') &&
+        !tr.coverUrl &&
+        !artAttemptedRef.current.has(tr.id) &&
+        nativeArtSourcesRef.current.has(tr.id)
+    );
+    if (!pending.length) return;
+    if (currentTrackId) {
+      pending.sort((a, b) => (a.id === currentTrackId ? -1 : b.id === currentTrackId ? 1 : 0));
+    }
+    pending.forEach((tr) => artAttemptedRef.current.add(tr.id));
+
+    let cancelled = false;
+    const found = new Map<string, string>();
+    let flushTimer: number | null = null;
+
+    const flush = () => {
+      flushTimer = null;
+      if (!found.size) return;
+      const batch = new Map(found);
+      found.clear();
+      setTracks((prev) =>
+        prev.map((tr) => {
+          const url = batch.get(tr.id);
+          return url && !tr.coverUrl ? { ...tr, coverUrl: url } : tr;
+        })
+      );
+      setAlbums((prev) =>
+        prev.map((al) => {
+          if (al.coverUrl) return al;
+          const hit = al.trackIds.find((id) => batch.has(id));
+          return hit ? { ...al, coverUrl: batch.get(hit) || '' } : al;
+        })
+      );
+    };
+
+    const queue = [...pending];
+    const inflight = new Set<string>();
+    const worker = async () => {
+      while (!cancelled && queue.length) {
+        const tr = queue.shift();
+        if (!tr) break;
+        const src = nativeArtSourcesRef.current.get(tr.id);
+        if (!src) continue;
+        inflight.add(tr.id);
+        const url = await loadNativeArtwork(src, 320);
+        inflight.delete(tr.id);
+        if (cancelled) return;
+        if (url) {
+          found.set(tr.id, url);
+          // show the first covers quickly, then batch to keep the UI smooth
+          if (found.size >= 12 || tr.id === currentTrackId) {
+            if (flushTimer !== null) window.clearTimeout(flushTimer);
+            flush();
+          } else if (flushTimer === null) {
+            flushTimer = window.setTimeout(flush, 500);
+          }
+        }
+      }
+    };
+    void Promise.all([worker(), worker()]).then(() => {
+      if (!cancelled) {
+        if (flushTimer !== null) window.clearTimeout(flushTimer);
+        flush();
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      if (flushTimer !== null) window.clearTimeout(flushTimer);
+      // let anything not finished be retried by the next run
+      queue.forEach((tr) => artAttemptedRef.current.delete(tr.id));
+      inflight.forEach((id) => artAttemptedRef.current.delete(id));
+      flush();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tracks.length]);
 
   // Lock Screen & Notification Shade Media Controls (Web MediaSession API)
   useEffect(() => {

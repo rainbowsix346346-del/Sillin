@@ -1,6 +1,7 @@
 import { Track } from '../types/music';
 import {
   syncNativeMediaNotification,
+  syncNativeMediaPosition,
   hideNativeMediaNotification,
   addNativeMediaActionListener,
 } from './nativeNotification';
@@ -177,10 +178,12 @@ function getNavigatorMediaSession(
 // Cached last track payload so playback-state changes can refresh the native
 // notification (play/pause button) without needing the full metadata again.
 interface NativeTrackPayload {
+  id: string;
   title: string;
   artist: string;
   album: string;
   artUri: string;
+  duration: number;
 }
 let lastNativeTrack: NativeTrackPayload | null = null;
 let lastPlaybackState: { playing: boolean } | null = null;
@@ -188,7 +191,10 @@ let lastPlaybackState: { playing: boolean } | null = null;
 function resyncNativeNotificationState(): void {
   if (!lastNativeTrack || !lastPlaybackState) return;
   syncNativeMediaNotification({
-    ...lastNativeTrack,
+    title: lastNativeTrack.title,
+    artist: lastNativeTrack.artist,
+    album: lastNativeTrack.album,
+    artUri: lastNativeTrack.artUri,
     playing: lastPlaybackState.playing,
   });
 }
@@ -203,14 +209,38 @@ export function syncMediaSessionMetadata(track: Track | null): void {
     return;
   }
 
+  // Device (MediaStore) tracks: let the native side read the embedded cover in full
+  // quality straight from the audio item; other tracks pass their cover URL.
+  const nativeId = track.id.startsWith('native-') ? track.id.slice(7) : '';
+  const artUri =
+    track.coverUrl && track.coverUrl.startsWith('data:')
+      ? track.coverUrl
+      : nativeId && /^\d+$/.test(nativeId)
+        ? `content://media/external/audio/media/${nativeId}`
+        : track.coverUrl || '';
+  const isNewTrack = !lastNativeTrack || lastNativeTrack.id !== track.id;
   const nativePayload: NativeTrackPayload = {
+    id: track.id,
     title: track.title,
     artist: track.artist,
     album: track.albumTitle,
-    artUri: track.coverUrl || '',
+    artUri,
+    duration: track.duration || 0,
   };
   lastNativeTrack = nativePayload;
-  resyncNativeNotificationState();
+  if (isNewTrack && lastPlaybackState) {
+    syncNativeMediaNotification({
+      title: nativePayload.title,
+      artist: nativePayload.artist,
+      album: nativePayload.album,
+      artUri: nativePayload.artUri,
+      playing: lastPlaybackState.playing,
+      position: 0,
+      duration: nativePayload.duration,
+    });
+  } else {
+    resyncNativeNotificationState();
+  }
 
   const session = getNavigatorMediaSession();
   if (!session || typeof MediaMetadata === 'undefined') return;
@@ -272,6 +302,8 @@ export function syncMediaSessionPositionState(
   position: number,
   playbackRate: number
 ): void {
+  syncNativeMediaPosition(position, duration, playbackRate);
+
   const session = getNavigatorMediaSession();
   if (!session || typeof session.setPositionState !== 'function') return;
 
@@ -306,8 +338,10 @@ export function registerMediaSessionHandlers(
   const session = getNavigatorMediaSession(customSession);
 
   // Native Android notification controls -> same handlers
-  const removeNativeListener = addNativeMediaActionListener((action) => {
-    if (action === 'play') handlers.onPlay();
+  const removeNativeListener = addNativeMediaActionListener((action, positionSeconds) => {
+    if (action === 'seek') {
+      if (typeof positionSeconds === 'number') handlers.onSeekTo(Math.max(0, positionSeconds));
+    } else if (action === 'play') handlers.onPlay();
     else if (action === 'pause') handlers.onPause();
     else if (action === 'next') handlers.onNextTrack();
     else if (action === 'prev') handlers.onPreviousTrack();
